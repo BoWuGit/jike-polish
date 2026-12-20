@@ -1,6 +1,6 @@
 # 阅赏
 
-适用于即刻 Web 的源码公开美化插件，提升阅读与交互体验。支持 Chrome 和 Microsoft Edge（MV3）、Firefox，并提供 macOS Safari 版本。
+适用于即刻 Web 的美化插件，提升阅读与交互体验。支持 Chrome、Edge、Firefox 和 macOS Safari。
 
 ## 安装
 
