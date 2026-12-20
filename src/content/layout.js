@@ -1,7 +1,6 @@
-import { MAIN_SCROLL_VIEWPORT_SELECTOR } from "./constants.js";
+import { MAIN_SCROLL_VIEWPORT_SELECTOR, POST_DETAIL_PATH } from "./constants.js";
 import { syncKeyboardScrollTarget, syncWindowScrollBridge } from "./scroll.js";
 
-const POST_DETAIL_PATH = /\/u\/[^/]+\/(?:post|repost)\//i;
 const NAV_DESKTOP_STACK_SELECTOR = '.mantine-ScrollArea-content > [class*="_desktopStack_"]';
 const SCROLL_CONTENT_SELECTOR = ".mantine-ScrollArea-content";
 const SCROLL_CONTENT_CHILD_LIST_OBSERVER = { childList: true, subtree: false };

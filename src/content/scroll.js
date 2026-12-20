@@ -1,5 +1,6 @@
 import { MAIN_SCROLL_VIEWPORT_SELECTOR, WINDOW_SCROLL_BRIDGE_ID } from "./constants.js";
 import { getOpenLightbox } from "./lightbox.js";
+import { installTimelineReturn } from "./timeline.js";
 
 const POST_LOCATION_SELECTOR = "._locationContainer_1mslw_69";
 const KEYBOARD_SCROLL_KEYS = new Set([
@@ -299,7 +300,9 @@ export function installScrollEnhancements() {
   document.body.addEventListener("mouseover", (event) => syncPostLocationTooltip(event.target));
 
   if (scrollBridgeObserver) return;
+  const checkTimelineRoute = installTimelineReturn();
   scrollBridgeObserver = new MutationObserver(() => {
+    checkTimelineRoute();
     scheduleScrollBridgeSync();
     schedulePostLocationTooltipSync();
   });
