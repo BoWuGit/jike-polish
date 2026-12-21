@@ -2,7 +2,7 @@
 
 ## 中文
 
-1.2.15 是一次小型链接定位修复，修复点击评论礼物卡片时未能定位到对应评论的问题。
+1.2.16 是一次小型浏览体验修复，修复从动态详情页返回“关注”时间线时阅读位置偏移的问题。
 
 应用继续使用原创品牌“阅赏”，并提供完整的离线功能演示；无需账号、网络或安装其他 App，即可审核全部主要功能。
 
@@ -20,7 +20,7 @@
 
 ## English
 
-Version 1.2.15 is a small navigation fix so clicking a comment gift card opens the exact target comment.
+Version 1.2.16 is a small browsing fix that restores the reading position in the Following timeline after returning from a post detail page.
 
 The app continues to use the original “阅赏” identity and includes a complete offline demonstration. No account, network connection, or other app is required to review all primary features.
 
