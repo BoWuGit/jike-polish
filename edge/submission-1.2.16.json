@@ -1,0 +1,11 @@
+{
+  "version": "1.2.16",
+  "source_commit": "9c1b67c836ab6753783ebddc44a866ade8bc726a",
+  "product_id": "9cd2ac4e-c35f-466b-9636-2f6fee51c0c2",
+  "submitted_on": "2026-12-21",
+  "package_status": "validated",
+  "submission_status": "submitted_for_review",
+  "artifacts_sha256": {
+    "jike-polish-edge-v1.2.16.zip": "5ecee8a0fdc563f47747a5daceef16120ee2ea217909ceb9cbc63effb2d42aa2"
+  }
+}

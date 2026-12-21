@@ -57,7 +57,7 @@ npm run safari:build
 
 ## 发布
 
-2026-11-27 已通过 App Store Connect CLI 提交 1.2.15（构建号 13），并确认状态为 `WAITING_FOR_REVIEW`。更新记录见 [`submission-1.2.15.json`](../app-store/submission-1.2.15.json)。此前 1.2.14（构建号 12）的沙盒修复及复审记录保留于 [`submission-1.2.14-build12.json`](../app-store/submission-1.2.14-build12.json) 和 [`submission-1.2.14.json`](../app-store/submission-1.2.14.json)。
+2026-12-21 已通过 App Store Connect CLI 提交 1.2.16（构建号 14），并确认状态为 `WAITING_FOR_REVIEW`。更新记录见 [`submission-1.2.16.json`](../app-store/submission-1.2.16.json)。此前 1.2.15（构建号 13）及 1.2.14（构建号 12）的提交记录保留于 [`submission-1.2.15.json`](../app-store/submission-1.2.15.json)、[`submission-1.2.14-build12.json`](../app-store/submission-1.2.14-build12.json) 和 [`submission-1.2.14.json`](../app-store/submission-1.2.14.json)。
 
 发布前执行：
 
