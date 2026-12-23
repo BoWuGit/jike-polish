@@ -1,0 +1,11 @@
+{
+  "version": "1.2.17",
+  "source_commit": "0e14b2354352b33a6388e4dd98e3b4d1413ffd4f",
+  "extension_id": "hnbakdoibeogigpihopfjfjbacfmcfck",
+  "submitted_on": "2026-12-23",
+  "upload_status": "SUCCESS",
+  "submit_status": "OK",
+  "artifacts_sha256": {
+    "jike-polish-v1.2.17.zip": "1df1fc2918127fda497e5148e5d8ae6efc9ded6d24bf34e25c8a39e1f5331ae5"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "version": "1.2.17",
+  "source_commit": "0e14b2354352b33a6388e4dd98e3b4d1413ffd4f",
+  "id": 6911347,
+  "source_attached": true,
+  "file_status": "unreviewed",
+  "created": "2026-12-23T09:17:01Z",
+  "gecko_id": "jike-polish@bowugit.github.io",
+  "artifacts_sha256": {
+    "jike-polish-firefox-v1.2.17.zip": "faa6cd55a4030889ecb1f3302aca09a33dcc3b59fec8cc5bce000c8a7d81946a",
+    "jike-polish-firefox-source-v1.2.17.zip": "76dd9e64d1c281021093f616abf86ec9cf62bcb1dc602ba4f6f35ec6e05d7d6b"
+  }
+}

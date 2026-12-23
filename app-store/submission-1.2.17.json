@@ -1,0 +1,17 @@
+{
+  "version": "1.2.17",
+  "build_number": 15,
+  "source_commit": "0e14b2354352b33a6388e4dd98e3b4d1413ffd4f",
+  "app_id": "6794301352",
+  "version_id": "65a2be8b-bb10-401a-bac9-2064d083f076",
+  "build_id": "709ee687-3bc2-4cc5-a462-56516643bc0e",
+  "review_submission_id": "042d9fa0-f940-4f70-9364-e70d643e59ad",
+  "status": "WAITING_FOR_REVIEW",
+  "submitted_at": "2026-12-23T09:20:47.172Z",
+  "pkg_sha256": "38d60b9258a14c7fa08ca410c208e34e1e1389853e2e900414e6aee7ae1aa02e",
+  "xcode": "27.1",
+  "readiness": {
+    "errors": 0,
+    "warnings": 0
+  }
+}
