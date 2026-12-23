@@ -2,7 +2,7 @@
 
 ## 中文
 
-1.2.16 是一次小型浏览体验修复，修复从动态详情页返回“关注”时间线时阅读位置偏移的问题。
+1.2.17 是一次小型浏览体验修复，修复从动态详情页返回个人主页时间线时阅读位置偏移的问题。
 
 应用继续使用原创品牌“阅赏”，并提供完整的离线功能演示；无需账号、网络或安装其他 App，即可审核全部主要功能。
 
@@ -20,7 +20,7 @@
 
 ## English
 
-Version 1.2.16 is a small browsing fix that restores the reading position in the Following timeline after returning from a post detail page.
+Version 1.2.17 is a small browsing fix that restores the reading position in user profile timelines after returning from a post detail page.
 
 The app continues to use the original “阅赏” identity and includes a complete offline demonstration. No account, network connection, or other app is required to review all primary features.
 
