@@ -1,11 +1,16 @@
 import { MAIN_SCROLL_VIEWPORT_SELECTOR, POST_DETAIL_PATH } from "./constants.js";
 
+const TIMELINE_PATH = /^\/(?:following|u\/[^/]+)\/?$/;
 const POST = '[class*="_post_160sp_"]';
 const LIST = '[class*="_root_1v88f_"]';
 // Other extensions insert summaries ahead of the native text inside the wrapper.
 const CONTENT = '[class*="_content_93yof_"]';
 const MAX_WAIT_MS = 15000;
 const SETTLE_MS = 2500;
+
+function timelineRoute() {
+  return location.pathname.replace(/\/$/, "") + location.search + location.hash;
+}
 
 // The feed keeps empty, sized rows for offscreen posts. Use the row until
 // React mounts the post, then account for inserts above it when possible.
@@ -61,7 +66,7 @@ export function installTimelineReturn() {
   };
 
   function restore() {
-    if (location.href !== saved.url) return cancel();
+    if (timelineRoute() !== saved.route) return cancel();
     const aligned = alignTimeline(saved);
     const now = performance.now();
     saved.stableSince = aligned ? (saved.stableSince ?? now) : null;
@@ -76,7 +81,7 @@ export function installTimelineReturn() {
     if (!saved || saved.deadline) return;
     if (POST_DETAIL_PATH.test(location.pathname)) {
       saved.inDetail = true;
-    } else if (location.href !== saved.url) {
+    } else if (timelineRoute() !== saved.route) {
       cancel();
     } else if (saved.inDetail) {
       saved.deadline = performance.now() + MAX_WAIT_MS;
@@ -85,7 +90,7 @@ export function installTimelineReturn() {
   }
 
   document.addEventListener("click", (event) => {
-    if (location.pathname !== "/following") return;
+    if (!TIMELINE_PATH.test(location.pathname)) return;
     cancel();
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const post = event.target.closest?.(POST);
@@ -94,7 +99,7 @@ export function installTimelineReturn() {
     const viewport = list?.closest(MAIN_SCROLL_VIEWPORT_SELECTOR);
     if (!viewport || !list.matches(LIST)) return;
     saved = {
-      url: location.href,
+      route: timelineRoute(),
       index: Array.prototype.indexOf.call(list.children, row),
       key: postKey(post),
       offset: row.getBoundingClientRect().top,

@@ -11,10 +11,10 @@ const { outputFiles } = await build({
   globalName: "timeline",
 });
 
-function fixture() {
+function fixture(source = "/following", destination = source) {
   const events = new Map();
   const addEventListener = (name, callback) => events.set(name, callback);
-  const location = { pathname: "/following", href: "/following" };
+  const location = new URL(source, "https://web.okjike.com");
   const viewport = { scrollTop: 30000 };
   const row = {
     top: 30120,
@@ -53,11 +53,11 @@ function fixture() {
   vm.runInContext(outputFiles[0].text, context);
   const checkRoute = context.timeline.installTimelineReturn();
   events.get("click")({ target: post });
-  location.pathname = location.href = "/u/user/repost/123";
+  location.pathname = "/u/user/repost/123";
   checkRoute();
   viewport.scrollTop = 500;
   events.get("wheel")({ deltaX: 0, deltaY: 120 });
-  location.pathname = location.href = "/following";
+  location.pathname = destination;
   events.get("popstate")();
   mounted = true;
   function tick(elapsed = 80) {
@@ -68,6 +68,28 @@ function fixture() {
   }
   return { events, list, row, viewport, tick };
 }
+
+test("returning to a profile restores the original row with or without a trailing slash", () => {
+  for (const source of ["/u/user", "/u/user/"]) {
+    const { row, viewport, tick } = fixture(source, "/u/user");
+    row.top += 40;
+    viewport.scrollTop = 31912;
+    tick();
+    assert.equal(viewport.scrollTop, 30040);
+  }
+});
+
+test("profile restoration stays on the same user's posts and excludes gallery routes", () => {
+  for (const [source, destination] of [
+    ["/u/user", "/u/another"],
+    ["/u/user", "/u/user/gallery"],
+    ["/u/user/gallery", "/u/user/gallery"],
+  ]) {
+    const { viewport, tick } = fixture(source, destination);
+    tick();
+    assert.equal(viewport.scrollTop, 500);
+  }
+});
 
 test("return waits for the feed and follows the clicked post through inserts and resizing", () => {
   const { list, row, viewport, tick } = fixture();

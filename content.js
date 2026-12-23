@@ -386,11 +386,15 @@
   }
 
   // src/content/timeline.js
+  var TIMELINE_PATH = /^\/(?:following|u\/[^/]+)\/?$/;
   var POST = '[class*="_post_160sp_"]';
   var LIST = '[class*="_root_1v88f_"]';
   var CONTENT = '[class*="_content_93yof_"]';
   var MAX_WAIT_MS = 15e3;
   var SETTLE_MS = 2500;
+  function timelineRoute() {
+    return location.pathname.replace(/\/$/, "") + location.search + location.hash;
+  }
   function postKey(post) {
     const author = post.querySelector('a[href*="/u/"]')?.pathname;
     const body = post.querySelector(CONTENT)?.textContent.trim().slice(0, 96);
@@ -435,7 +439,7 @@
       saved = null;
     };
     function restore() {
-      if (location.href !== saved.url) return cancel();
+      if (timelineRoute() !== saved.route) return cancel();
       const aligned = alignTimeline(saved);
       const now = performance.now();
       saved.stableSince = aligned ? saved.stableSince ?? now : null;
@@ -447,7 +451,7 @@
       if (!saved || saved.deadline) return;
       if (POST_DETAIL_PATH.test(location.pathname)) {
         saved.inDetail = true;
-      } else if (location.href !== saved.url) {
+      } else if (timelineRoute() !== saved.route) {
         cancel();
       } else if (saved.inDetail) {
         saved.deadline = performance.now() + MAX_WAIT_MS;
@@ -455,7 +459,7 @@
       }
     }
     document.addEventListener("click", (event) => {
-      if (location.pathname !== "/following") return;
+      if (!TIMELINE_PATH.test(location.pathname)) return;
       cancel();
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const post = event.target.closest?.(POST);
@@ -464,7 +468,7 @@
       const viewport = list?.closest(MAIN_SCROLL_VIEWPORT_SELECTOR);
       if (!viewport || !list.matches(LIST)) return;
       saved = {
-        url: location.href,
+        route: timelineRoute(),
         index: Array.prototype.indexOf.call(list.children, row),
         key: postKey(post),
         offset: row.getBoundingClientRect().top,
