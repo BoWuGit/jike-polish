@@ -1,6 +1,41 @@
 (() => {
+  // src/shared/values.js
+  function stringValue(value) {
+    return typeof value === "string" ? value.trim() : "";
+  }
+  function safeHttpUrl(value, baseUrl = globalThis.location?.href) {
+    const raw = stringValue(value);
+    if (!raw) return "";
+    try {
+      const url = baseUrl ? new URL(raw, baseUrl) : new URL(raw);
+      return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+    } catch {
+      return "";
+    }
+  }
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+  function jikeProfileUrl(username) {
+    const id = stringValue(username);
+    return id ? `https://web.okjike.com/u/${encodeURIComponent(id)}` : "";
+  }
+  function readStorage(key) {
+    try {
+      return globalThis.localStorage?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function writeStorage(key, value) {
+    try {
+      globalThis.localStorage?.setItem(key, value);
+    } catch {
+    }
+  }
+
   // src/shared/debug.js
-  var DEBUG = localStorage.getItem("JIKE_POLISH_DEBUG") === "1";
+  var DEBUG = readStorage("JIKE_POLISH_DEBUG") === "1";
   function log(...args) {
     if (DEBUG) console.log("[jike-polish]", ...args);
   }
@@ -11,6 +46,38 @@
   var WINDOW_SCROLL_BRIDGE_ID = "jike-polish-window-scroll-bridge";
   var POST_DETAIL_PATH = /\/u\/[^/]+\/(?:post|repost)\//i;
 
+  // src/shared/dom.js
+  function focusWithoutScroll(element) {
+    try {
+      element.focus({ preventScroll: true });
+    } catch {
+      element.focus();
+    }
+  }
+  function createSvgIconButton({ id, className, label, pathData, strokeLinejoin }) {
+    const button = document.createElement("button");
+    button.type = "button";
+    if (id) button.id = id;
+    if (className) button.className = className;
+    if (label) {
+      button.title = label;
+      button.setAttribute("aria-label", label);
+    }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", pathData);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.8");
+    path.setAttribute("stroke-linecap", "round");
+    if (strokeLinejoin) path.setAttribute("stroke-linejoin", strokeLinejoin);
+    svg.appendChild(path);
+    button.appendChild(svg);
+    return button;
+  }
+
   // src/content/lightbox.js
   var LIGHTBOX_ZOOM_OUT_BUTTON_ID = "jike-polish-lightbox-zoom-out";
   var LIGHTBOX_ZOOM_IN_BUTTON_ID = "jike-polish-lightbox-zoom-in";
@@ -20,15 +87,10 @@
   var lightboxRaf = 0;
   var lightboxZoom = {
     image: null,
-    scale: 1,
+    scale: LIGHTBOX_MIN_SCALE,
     x: 0,
     y: 0,
-    dragging: false,
-    pointerId: null,
-    startX: 0,
-    startY: 0,
-    originX: 0,
-    originY: 0
+    drag: null
   };
   function getOpenLightbox() {
     return document.querySelector(".yarl__portal.yarl__portal_open");
@@ -37,9 +99,6 @@
     const lightbox = getOpenLightbox();
     if (!lightbox) return null;
     return lightbox.querySelector(".yarl__slide_current .yarl__slide_image") || lightbox.querySelector('.yarl__slide[aria-hidden="false"] .yarl__slide_image') || lightbox.querySelector(".yarl__slide_image");
-  }
-  function clamp(value, min, max) {
-    return Math.min(max, Math.max(min, value));
   }
   function clampLightboxOffset(image, x, y, scale = lightboxZoom.scale) {
     const maxX = Math.max(0, image.clientWidth * (scale - 1) / 2);
@@ -54,13 +113,9 @@
     const zoomInButton = document.getElementById(LIGHTBOX_ZOOM_IN_BUTTON_ID);
     if (zoomOutButton instanceof HTMLButtonElement) {
       zoomOutButton.disabled = lightboxZoom.scale <= LIGHTBOX_MIN_SCALE;
-      zoomOutButton.setAttribute("title", "\u7F29\u5C0F\u56FE\u7247");
-      zoomOutButton.setAttribute("aria-label", "\u7F29\u5C0F\u56FE\u7247");
     }
     if (zoomInButton instanceof HTMLButtonElement) {
       zoomInButton.disabled = lightboxZoom.scale >= LIGHTBOX_MAX_SCALE;
-      zoomInButton.setAttribute("title", "\u653E\u5927\u56FE\u7247");
-      zoomInButton.setAttribute("aria-label", "\u653E\u5927\u56FE\u7247");
     }
   }
   function applyLightboxTransform() {
@@ -73,14 +128,14 @@
     lightboxZoom.x = x;
     lightboxZoom.y = y;
     image.style.transformOrigin = "center center";
-    image.style.transition = lightboxZoom.dragging ? "none" : "transform 140ms ease";
+    image.style.transition = lightboxZoom.drag ? "none" : "transform 140ms ease";
     image.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${lightboxZoom.scale})`;
     let cursor = "zoom-in";
     if (lightboxZoom.scale > LIGHTBOX_MIN_SCALE) {
-      cursor = lightboxZoom.dragging ? "grabbing" : "grab";
+      cursor = lightboxZoom.drag ? "grabbing" : "grab";
     }
     image.style.cursor = cursor;
-    image.classList.toggle("jp-lightbox-zoomed", lightboxZoom.scale > 1);
+    image.classList.toggle("jp-lightbox-zoomed", lightboxZoom.scale > LIGHTBOX_MIN_SCALE);
     updateLightboxZoomButtons();
   }
   function resetLightboxZoom() {
@@ -91,11 +146,10 @@
       lightboxZoom.image.style.cursor = "";
       lightboxZoom.image.classList.remove("jp-lightbox-zoomed", "jp-lightbox-dragging");
     }
-    lightboxZoom.scale = 1;
+    lightboxZoom.scale = LIGHTBOX_MIN_SCALE;
     lightboxZoom.x = 0;
     lightboxZoom.y = 0;
-    lightboxZoom.dragging = false;
-    lightboxZoom.pointerId = null;
+    lightboxZoom.drag = null;
     lightboxZoom.image = null;
     updateLightboxZoomButtons();
   }
@@ -116,35 +170,35 @@
     const image = syncActiveLightboxImage();
     if (!image) return;
     const scale = clamp(nextScale, LIGHTBOX_MIN_SCALE, LIGHTBOX_MAX_SCALE);
+    lightboxZoom.scale = scale;
     if (scale === LIGHTBOX_MIN_SCALE) {
-      lightboxZoom.scale = LIGHTBOX_MIN_SCALE;
       lightboxZoom.x = 0;
       lightboxZoom.y = 0;
-    } else {
-      lightboxZoom.scale = scale;
-      const nextOffset = clampLightboxOffset(image, lightboxZoom.x, lightboxZoom.y, scale);
-      lightboxZoom.x = nextOffset.x;
-      lightboxZoom.y = nextOffset.y;
     }
     applyLightboxTransform();
   }
   function zoomLightboxIn() {
-    const nextScale = lightboxZoom.scale > LIGHTBOX_MIN_SCALE ? lightboxZoom.scale + LIGHTBOX_SCALE_STEP : 2;
-    setLightboxScale(nextScale);
+    setLightboxScale(
+      lightboxZoom.scale > LIGHTBOX_MIN_SCALE ? lightboxZoom.scale + LIGHTBOX_SCALE_STEP : 2
+    );
   }
   function zoomLightboxOut() {
-    const nextScale = lightboxZoom.scale > LIGHTBOX_MIN_SCALE ? lightboxZoom.scale - LIGHTBOX_SCALE_STEP : LIGHTBOX_MIN_SCALE;
-    setLightboxScale(nextScale);
+    setLightboxScale(
+      lightboxZoom.scale > LIGHTBOX_MIN_SCALE ? lightboxZoom.scale - LIGHTBOX_SCALE_STEP : LIGHTBOX_MIN_SCALE
+    );
   }
   function onLightboxPointerDown(event) {
     const image = syncActiveLightboxImage();
-    if (!image || event.currentTarget !== image || lightboxZoom.scale <= 1 || event.button !== 0) return;
-    lightboxZoom.dragging = true;
-    lightboxZoom.pointerId = event.pointerId;
-    lightboxZoom.startX = event.clientX;
-    lightboxZoom.startY = event.clientY;
-    lightboxZoom.originX = lightboxZoom.x;
-    lightboxZoom.originY = lightboxZoom.y;
+    if (!image || event.currentTarget !== image || lightboxZoom.scale <= LIGHTBOX_MIN_SCALE || event.button !== 0) {
+      return;
+    }
+    lightboxZoom.drag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: lightboxZoom.x,
+      originY: lightboxZoom.y
+    };
     image.classList.add("jp-lightbox-dragging");
     image.setPointerCapture?.(event.pointerId);
     applyLightboxTransform();
@@ -152,25 +206,19 @@
   }
   function onLightboxPointerMove(event) {
     const image = lightboxZoom.image;
-    if (!(image instanceof HTMLElement) || event.currentTarget !== image || !lightboxZoom.dragging || lightboxZoom.pointerId !== event.pointerId) return;
-    const deltaX = event.clientX - lightboxZoom.startX;
-    const deltaY = event.clientY - lightboxZoom.startY;
-    const nextOffset = clampLightboxOffset(
-      image,
-      lightboxZoom.originX + deltaX,
-      lightboxZoom.originY + deltaY
-    );
-    lightboxZoom.x = nextOffset.x;
-    lightboxZoom.y = nextOffset.y;
+    const drag = lightboxZoom.drag;
+    if (!(image instanceof HTMLElement) || event.currentTarget !== image || !drag || drag.pointerId !== event.pointerId) return;
+    lightboxZoom.x = drag.originX + event.clientX - drag.startX;
+    lightboxZoom.y = drag.originY + event.clientY - drag.startY;
     applyLightboxTransform();
     event.preventDefault();
     event.stopPropagation();
   }
   function onLightboxPointerEnd(event) {
     const image = lightboxZoom.image;
-    if (!(image instanceof HTMLElement) || event.currentTarget !== image || lightboxZoom.pointerId !== event.pointerId) return;
-    lightboxZoom.dragging = false;
-    lightboxZoom.pointerId = null;
+    const drag = lightboxZoom.drag;
+    if (!(image instanceof HTMLElement) || event.currentTarget !== image || !drag || drag.pointerId !== event.pointerId) return;
+    lightboxZoom.drag = null;
     image.classList.remove("jp-lightbox-dragging");
     if (image.hasPointerCapture?.(event.pointerId)) image.releasePointerCapture(event.pointerId);
     applyLightboxTransform();
@@ -185,13 +233,8 @@
   function panLightboxBy(deltaX, deltaY) {
     const image = syncActiveLightboxImage();
     if (!image || lightboxZoom.scale <= LIGHTBOX_MIN_SCALE) return;
-    const nextOffset = clampLightboxOffset(
-      image,
-      lightboxZoom.x + deltaX,
-      lightboxZoom.y + deltaY
-    );
-    lightboxZoom.x = nextOffset.x;
-    lightboxZoom.y = nextOffset.y;
+    lightboxZoom.x += deltaX;
+    lightboxZoom.y += deltaY;
     applyLightboxTransform();
   }
   function panLightboxByViewport(direction = 1) {
@@ -211,26 +254,25 @@
     image.addEventListener("pointermove", onLightboxPointerMove);
     image.addEventListener("pointerup", onLightboxPointerEnd);
     image.addEventListener("pointercancel", onLightboxPointerEnd);
+    image.addEventListener("lostpointercapture", onLightboxPointerEnd);
     image.addEventListener("click", onLightboxImageClick, true);
     image.addEventListener("dragstart", (event) => event.preventDefault());
   }
-  function createZoomButton(id, label, pathData) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.id = id;
-    button.className = "yarl__button jp-lightbox-zoom-button";
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", pathData);
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "1.8");
-    path.setAttribute("stroke-linecap", "round");
-    svg.appendChild(path);
-    button.appendChild(svg);
+  function ensureZoomButton(toolbar, { id, label, pathData, onClick, before }) {
+    const existing = toolbar.querySelector(`#${id}`);
+    if (existing instanceof HTMLButtonElement) return existing;
+    const button = createSvgIconButton({
+      id,
+      className: "yarl__button jp-lightbox-zoom-button",
+      label,
+      pathData
+    });
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onClick();
+    });
+    toolbar.insertBefore(button, before);
     return button;
   }
   function ensureLightboxZoomButtons() {
@@ -241,34 +283,20 @@
     }
     const toolbar = lightbox.querySelector(".yarl__toolbar");
     if (!(toolbar instanceof HTMLElement)) return;
-    let zoomOutButton = toolbar.querySelector(`#${LIGHTBOX_ZOOM_OUT_BUTTON_ID}`);
-    let zoomInButton = toolbar.querySelector(`#${LIGHTBOX_ZOOM_IN_BUTTON_ID}`);
-    if (!(zoomOutButton instanceof HTMLButtonElement)) {
-      zoomOutButton = createZoomButton(
-        LIGHTBOX_ZOOM_OUT_BUTTON_ID,
-        "\u7F29\u5C0F\u56FE\u7247",
-        "M7 12h10"
-      );
-      zoomOutButton.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        zoomLightboxOut();
-      });
-      toolbar.insertBefore(zoomOutButton, toolbar.firstChild);
-    }
-    if (!(zoomInButton instanceof HTMLButtonElement)) {
-      zoomInButton = createZoomButton(
-        LIGHTBOX_ZOOM_IN_BUTTON_ID,
-        "\u653E\u5927\u56FE\u7247",
-        "M12 7v10M7 12h10"
-      );
-      zoomInButton.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        zoomLightboxIn();
-      });
-      toolbar.insertBefore(zoomInButton, zoomOutButton.nextSibling);
-    }
+    const zoomOutButton = ensureZoomButton(toolbar, {
+      id: LIGHTBOX_ZOOM_OUT_BUTTON_ID,
+      label: "\u7F29\u5C0F\u56FE\u7247",
+      pathData: "M7 12h10",
+      onClick: zoomLightboxOut,
+      before: toolbar.firstChild
+    });
+    ensureZoomButton(toolbar, {
+      id: LIGHTBOX_ZOOM_IN_BUTTON_ID,
+      label: "\u653E\u5927\u56FE\u7247",
+      pathData: "M12 7v10M7 12h10",
+      onClick: zoomLightboxIn,
+      before: zoomOutButton.nextSibling
+    });
     syncActiveLightboxImage();
     updateLightboxZoomButtons();
   }
@@ -288,15 +316,12 @@
   function isLightboxMutationRelevant(mutations) {
     for (const mutation of mutations) {
       if (mutation.type === "childList") {
-        for (const node of mutation.addedNodes) {
-          if (mutationTouchesLightbox(node)) return true;
-        }
-        for (const node of mutation.removedNodes) {
-          if (mutationTouchesLightbox(node)) return true;
+        if ([...mutation.addedNodes, ...mutation.removedNodes].some(mutationTouchesLightbox)) {
+          return true;
         }
         continue;
       }
-      if (mutation.type === "attributes" && ["class", "aria-hidden", "src"].includes(mutation.attributeName) && mutation.target instanceof Element && mutation.target.closest(".yarl__portal")) return true;
+      if (mutation.type === "attributes" && mutation.target instanceof Element && mutation.target.closest(".yarl__portal")) return true;
     }
     return false;
   }
@@ -366,8 +391,7 @@
     }
     if (!event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
-    const nextScale = lightboxZoom.scale + (event.deltaY < 0 ? 0.25 : -0.25);
-    setLightboxScale(nextScale);
+    setLightboxScale(lightboxZoom.scale + (event.deltaY < 0 ? 0.25 : -0.25));
   }
   function installLightboxZoom() {
     const observer = new MutationObserver((mutations) => {
@@ -487,23 +511,11 @@
   }
 
   // src/content/scroll.js
-  var POST_LOCATION_SELECTOR = "._locationContainer_1mslw_69";
-  var KEYBOARD_SCROLL_KEYS = /* @__PURE__ */ new Set([
-    "ArrowDown",
-    "ArrowUp",
-    "PageDown",
-    "PageUp",
-    " ",
-    "Spacebar",
-    "Home",
-    "End"
-  ]);
   var KEYBOARD_SCROLL_LINE_PX = 48;
   var KEYBOARD_SCROLL_PAGE_RATIO = 0.9;
   var SCROLL_SYNC_EPSILON = 1;
   var scrollBridgeObserver = null;
   var scrollBridgeRaf = 0;
-  var postLocationTooltipRaf = 0;
   var scrollBridgeNeedsFocus = false;
   var bridgedMainScroller = null;
   var keyboardScrollTarget = null;
@@ -595,6 +607,16 @@
     }
     return getMainScrollViewport() || getDocumentScroller();
   }
+  function forwardWheelToScrollContainer(event, startNode) {
+    const scroller = findScrollableContainer(startNode);
+    if (!scroller) return;
+    event.preventDefault();
+    scroller.scrollBy({
+      top: event.deltaY,
+      left: event.deltaX,
+      behavior: "auto"
+    });
+  }
   function isDocumentRootFocus(element) {
     return !element || element === document.body || element === document.documentElement;
   }
@@ -604,13 +626,6 @@
     return !!element.closest(
       "input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='textbox']"
     );
-  }
-  function focusKeyboardScrollTarget(scroller) {
-    try {
-      scroller.focus({ preventScroll: true });
-    } catch {
-      scroller.focus();
-    }
   }
   function shouldFocusKeyboardScrollTarget(scroller) {
     if (!document.hasFocus() || getOpenLightbox()) return false;
@@ -626,7 +641,7 @@
     if (!scroller) return null;
     scroller.classList.add("jp-keyboard-scroll-target");
     if (!scroller.hasAttribute("tabindex")) scroller.setAttribute("tabindex", "-1");
-    if (focus && shouldFocusKeyboardScrollTarget(scroller)) focusKeyboardScrollTarget(scroller);
+    if (focus && shouldFocusKeyboardScrollTarget(scroller)) focusWithoutScroll(scroller);
     return scroller;
   }
   function scheduleScrollBridgeSync(focus = false) {
@@ -640,68 +655,39 @@
       syncWindowScrollBridge();
     });
   }
-  function shouldHandleKeyboardScroll(event, scroller) {
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || getOpenLightbox() || !scroller) return false;
-    const active = document.activeElement;
-    if (isEditableKeyboardTarget(active)) return false;
-    return isDocumentRootFocus(active) || active === scroller;
-  }
-  function scrollMainViewportFromKey(scroller, event) {
+  function keyboardScrollAction(scroller, event) {
     const pageStep = Math.max(1, Math.floor(scroller.clientHeight * KEYBOARD_SCROLL_PAGE_RATIO));
-    const scrollOptions = { behavior: "auto" };
     switch (event.key) {
       case "ArrowDown":
-        scroller.scrollBy({ ...scrollOptions, top: KEYBOARD_SCROLL_LINE_PX });
-        return true;
+        return { method: "scrollBy", top: KEYBOARD_SCROLL_LINE_PX };
       case "ArrowUp":
-        scroller.scrollBy({ ...scrollOptions, top: -KEYBOARD_SCROLL_LINE_PX });
-        return true;
+        return { method: "scrollBy", top: -KEYBOARD_SCROLL_LINE_PX };
       case "PageDown":
-        scroller.scrollBy({ ...scrollOptions, top: pageStep });
-        return true;
+        return { method: "scrollBy", top: pageStep };
       case "PageUp":
-        scroller.scrollBy({ ...scrollOptions, top: -pageStep });
-        return true;
+        return { method: "scrollBy", top: -pageStep };
       case " ":
       case "Spacebar":
-        scroller.scrollBy({ ...scrollOptions, top: event.shiftKey ? -pageStep : pageStep });
-        return true;
+        return { method: "scrollBy", top: event.shiftKey ? -pageStep : pageStep };
       case "Home":
-        scroller.scrollTo({ ...scrollOptions, top: 0 });
-        return true;
+        return { method: "scrollTo", top: 0 };
       case "End":
-        scroller.scrollTo({ ...scrollOptions, top: scroller.scrollHeight });
-        return true;
+        return { method: "scrollTo", top: scroller.scrollHeight };
       default:
-        return false;
+        return null;
     }
   }
   function handleKeyboardScroll(event) {
-    if (!KEYBOARD_SCROLL_KEYS.has(event.key)) return;
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || getOpenLightbox()) return;
+    const active = document.activeElement;
+    if (isEditableKeyboardTarget(active)) return;
     const scroller = syncKeyboardScrollTarget();
-    if (!shouldHandleKeyboardScroll(event, scroller)) return;
-    if (!scrollMainViewportFromKey(scroller, event)) return;
+    if (!scroller || !(isDocumentRootFocus(active) || active === scroller)) return;
+    const action = keyboardScrollAction(scroller, event);
+    if (!action) return;
+    scroller[action.method]({ top: action.top, behavior: "auto" });
     event.preventDefault();
-    if (document.activeElement !== scroller) focusKeyboardScrollTarget(scroller);
-  }
-  function syncPostLocationTooltip(element) {
-    if (!(element instanceof Element)) return;
-    const location2 = element.closest(POST_LOCATION_SELECTOR);
-    if (!(location2 instanceof HTMLElement)) return;
-    const label = location2.querySelector(":scope > span");
-    if (!(label instanceof HTMLElement)) return;
-    if (label.scrollWidth > label.clientWidth + 1) {
-      location2.title = label.textContent?.trim() || "";
-    } else {
-      location2.removeAttribute("title");
-    }
-  }
-  function schedulePostLocationTooltipSync() {
-    if (postLocationTooltipRaf) return;
-    postLocationTooltipRaf = requestAnimationFrame(() => {
-      postLocationTooltipRaf = 0;
-      document.querySelectorAll(POST_LOCATION_SELECTOR).forEach(syncPostLocationTooltip);
-    });
+    if (document.activeElement !== scroller) focusWithoutScroll(scroller);
   }
   function forwardNativeHoverCardWheel(event) {
     const target = event.target;
@@ -709,31 +695,20 @@
     const nativeCard = target.closest(
       ".mantine-HoverCard-dropdown, [class*='mantine-HoverCard-dropdown']"
     );
-    if (!nativeCard) return;
-    const scroller = findScrollableContainer(nativeCard);
-    if (!scroller) return;
-    event.preventDefault();
-    scroller.scrollBy({
-      top: event.deltaY,
-      left: event.deltaX,
-      behavior: "auto"
-    });
+    if (nativeCard) forwardWheelToScrollContainer(event, nativeCard);
   }
   function installScrollEnhancements() {
     syncKeyboardScrollTarget({ focus: true });
     syncWindowScrollBridge();
     scheduleScrollBridgeSync(true);
-    schedulePostLocationTooltipSync();
     window.addEventListener("scroll", handleWindowBridgeScroll, { passive: true });
     document.addEventListener("keydown", handleKeyboardScroll, { capture: true });
     document.addEventListener("wheel", forwardNativeHoverCardWheel, { passive: false, capture: true });
-    document.body.addEventListener("mouseover", (event) => syncPostLocationTooltip(event.target));
     if (scrollBridgeObserver) return;
     const checkTimelineRoute = installTimelineReturn();
     scrollBridgeObserver = new MutationObserver(() => {
       checkTimelineRoute();
       scheduleScrollBridgeSync();
-      schedulePostLocationTooltipSync();
     });
     scrollBridgeObserver.observe(document.body, { childList: true, subtree: true });
   }
@@ -888,19 +863,23 @@
     installLayoutWidthTracking();
   }
 
-  // src/shared/values.js
-  function stringValue(value) {
-    return typeof value === "string" ? value.trim() : "";
-  }
-  function safeHttpUrl(value, baseUrl = globalThis.location?.href) {
-    const raw = stringValue(value);
-    if (!raw) return "";
-    try {
-      const url = baseUrl ? new URL(raw, baseUrl) : new URL(raw);
-      return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
-    } catch {
-      return "";
+  // src/content/post-location.js
+  var POST_LOCATION_SELECTOR = "._locationContainer_1mslw_69";
+  function syncPostLocationTooltip(element) {
+    if (!(element instanceof Element)) return;
+    const location2 = element.closest(POST_LOCATION_SELECTOR);
+    if (!(location2 instanceof HTMLElement)) return;
+    const label = location2.querySelector(":scope > span");
+    if (!(label instanceof HTMLElement)) return;
+    if (label.scrollWidth > label.clientWidth + 1) {
+      location2.title = label.textContent?.trim() || "";
+    } else {
+      location2.removeAttribute("title");
     }
+  }
+  function installPostLocationTooltips() {
+    document.querySelectorAll(POST_LOCATION_SELECTOR).forEach(syncPostLocationTooltip);
+    document.body.addEventListener("mouseover", (event) => syncPostLocationTooltip(event.target));
   }
 
   // src/shared/jike-api.js
@@ -909,13 +888,13 @@
   var AUTH_REFRESH_PATH = "/app_auth_tokens.refresh";
   var authRefreshTask = null;
   function accessToken() {
-    return localStorage.getItem("JK_ACCESS_TOKEN");
+    return readStorage("JK_ACCESS_TOKEN");
   }
   function refreshToken() {
-    return localStorage.getItem("JK_REFRESH_TOKEN");
+    return readStorage("JK_REFRESH_TOKEN");
   }
   function deviceId() {
-    return localStorage.getItem("JK_DEVICE_ID");
+    return readStorage("JK_DEVICE_ID");
   }
   function hasJikeAuthToken() {
     return !!(accessToken() || refreshToken());
@@ -946,8 +925,8 @@
         const nextAccessToken = stringValue(payload?.["x-jike-access-token"]);
         const nextRefreshToken = stringValue(payload?.["x-jike-refresh-token"]);
         if (!nextAccessToken || refreshToken() !== currentRefreshToken) return null;
-        localStorage.setItem("JK_ACCESS_TOKEN", nextAccessToken);
-        if (nextRefreshToken) localStorage.setItem("JK_REFRESH_TOKEN", nextRefreshToken);
+        writeStorage("JK_ACCESS_TOKEN", nextAccessToken);
+        if (nextRefreshToken) writeStorage("JK_REFRESH_TOKEN", nextRefreshToken);
         return nextAccessToken;
       } catch (error) {
         log("refresh err", error);
@@ -982,6 +961,11 @@
     response = await sendRequest(token);
     return response;
   }
+
+  // src/shared/jike-selectors.js
+  var QUOTE_MAIN_SELECTOR = "._main_1kp3y_9";
+  var QUOTE_CONTENT_SELECTOR = "._content_1kp3y_20";
+  var QUOTE_AVATAR_SELECTOR = "a._avatar_1kp3y_16";
 
   // src/content/profile-api.js
   var AUTH_EXPIRED = Symbol("auth-expired");
@@ -1064,17 +1048,176 @@
     return { light, dark };
   }
 
+  // src/content/profile-view.js
+  function isDarkModeActive() {
+    const root = document.documentElement;
+    const body = document.body;
+    if (root.getAttribute("data-mantine-color-scheme") === "dark") return true;
+    if (root.getAttribute("data-theme") === "dark") return true;
+    if (root.classList.contains("dark") || body?.classList.contains("dark")) return true;
+    const background = getComputedStyle(body || root).backgroundColor || "";
+    const match = background.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+    if (!match) return false;
+    const [red, green, blue] = [Number(match[1]), Number(match[2]), Number(match[3])];
+    const luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
+    return luminance < 0.45;
+  }
+  function applyPopupTheme(card) {
+    const dark = isDarkModeActive();
+    card.classList.toggle("jp-dark", dark);
+    const sponsor = card.querySelector(".jp-sponsor-icon");
+    if (sponsor) sponsor.src = dark ? sponsor.dataset.darkSrc : sponsor.dataset.lightSrc;
+  }
+  function positionCard(card, anchor) {
+    const anchorRect = anchor.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const maxLeft = Math.max(10, window.innerWidth - cardRect.width - 10);
+    const left = clamp(anchorRect.left, 10, maxLeft);
+    let top = anchorRect.bottom + 8;
+    if (top + cardRect.height > window.innerHeight - 10) {
+      top = Math.max(10, anchorRect.top - cardRect.height - 8);
+    }
+    card.style.left = `${left}px`;
+    card.style.top = `${top}px`;
+  }
+  function createPopupShell() {
+    document.getElementById(POPUP_ID)?.remove();
+    const card = document.createElement("div");
+    card.id = POPUP_ID;
+    return card;
+  }
+  function appendTag(container, { text, imageUrl, gender }) {
+    const tag = document.createElement("span");
+    tag.className = `jp-tag${gender ? ` jp-gender-${gender}` : ""}`;
+    if (imageUrl) {
+      const image = document.createElement("img");
+      image.src = imageUrl;
+      image.alt = gender === "m" ? "\u7537" : gender === "f" ? "\u5973" : text;
+      image.referrerPolicy = "no-referrer";
+      tag.appendChild(image);
+    }
+    if (text) tag.appendChild(document.createTextNode(text));
+    container.appendChild(tag);
+  }
+  function bindFollowButton(button, user) {
+    if (user.isSelf) {
+      button.remove();
+      return;
+    }
+    let isFollowing = !!user.following;
+    const renderFollowState = () => {
+      button.textContent = isFollowing ? "\u5DF2\u5173\u6CE8" : "\u5173\u6CE8";
+      button.classList.toggle("jp-following", isFollowing);
+    };
+    renderFollowState();
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      button.disabled = true;
+      const updated = await toggleFollow(user.username, isFollowing);
+      if (updated) {
+        isFollowing = !isFollowing;
+        renderFollowState();
+      }
+      button.disabled = false;
+    });
+  }
+  function buildLoadingCard() {
+    const card = createPopupShell();
+    card.innerHTML = `
+    <div class="jp-scroll">
+      <div class="jp-head">
+        <div class="jp-skeleton jp-skeleton-avatar"></div>
+        <div class="jp-info jp-skeleton-group">
+          <div class="jp-skeleton jp-skeleton-line jp-skeleton-name"></div>
+          <div class="jp-skeleton jp-skeleton-line jp-skeleton-meta"></div>
+        </div>
+      </div>
+      <div class="jp-tags">
+        <span class="jp-skeleton jp-skeleton-chip"></span>
+        <span class="jp-skeleton jp-skeleton-chip jp-skeleton-chip-wide"></span>
+      </div>
+      <div class="jp-skeleton jp-skeleton-line"></div>
+      <div class="jp-skeleton jp-skeleton-line jp-skeleton-line-short"></div>
+      <div class="jp-skeleton jp-skeleton-button"></div>
+    </div>
+  `;
+    return card;
+  }
+  function buildErrorCard(message) {
+    const card = createPopupShell();
+    card.innerHTML = `
+    <div class="jp-scroll">
+      <div class="jp-status">
+        <div class="jp-status-title">\u8D44\u6599\u6682\u65F6\u4E0D\u53EF\u7528</div>
+        <div class="jp-status-text"></div>
+      </div>
+    </div>
+  `;
+    card.querySelector(".jp-status-text").textContent = message;
+    return card;
+  }
+  function buildProfileCard(user) {
+    const card = createPopupShell();
+    card.innerHTML = `
+    <div class="jp-scroll">
+      <div class="jp-head">
+        <a class="jp-av-link"><img class="jp-av" alt=""><img class="jp-sponsor-icon" alt="\u8D5E\u52A9\u8005"></a>
+        <div class="jp-info">
+          <a class="jp-name"><span class="jp-screen-name"></span></a>
+          <div class="jp-stats">
+            <span><b class="jp-following-count"></b><span>\u5173\u6CE8</span></span>
+            <span><b class="jp-follower-count"></b><span>\u88AB\u5173\u6CE8</span></span>
+          </div>
+        </div>
+      </div>
+      <div class="jp-tags"></div>
+      <div class="jp-bio"></div>
+      <button class="jp-follow" type="button"></button>
+    </div>
+  `;
+    const url = jikeProfileUrl(user.username);
+    if (url) {
+      card.querySelectorAll(".jp-av-link, .jp-name").forEach((link) => {
+        link.href = url;
+      });
+    }
+    const avatarUrl = safeHttpUrl(
+      user.avatarImage?.thumbnailUrl || user.avatarImage?.picUrl
+    );
+    const avatar = card.querySelector(".jp-av");
+    if (avatarUrl) avatar.src = avatarUrl;
+    else avatar.remove();
+    const sponsor = card.querySelector(".jp-sponsor-icon");
+    const sponsorIcons = getProfileSponsorIcons(user);
+    if (sponsorIcons.light) {
+      sponsor.dataset.lightSrc = sponsorIcons.light;
+      sponsor.dataset.darkSrc = sponsorIcons.dark;
+    } else sponsor.remove();
+    card.querySelector(".jp-screen-name").textContent = stringValue(user.screenName);
+    card.querySelector(".jp-following-count").textContent = String(user.statsCount?.followingCount ?? 0);
+    card.querySelector(".jp-follower-count").textContent = String(
+      user.statsCount?.followedCount ?? user.statsCount?.followerCount ?? 0
+    );
+    const tags = card.querySelector(".jp-tags");
+    for (const tag of getProfileTags(user)) appendTag(tags, tag);
+    if (!tags.children.length) tags.remove();
+    const bio = card.querySelector(".jp-bio");
+    bio.textContent = stringValue(user.bio || user.briefIntro);
+    if (!bio.textContent) bio.remove();
+    bindFollowButton(card.querySelector(".jp-follow"), user);
+    return card;
+  }
+
   // src/content/quote-author.js
-  var NATIVE_QUOTE_CONTENT_SELECTOR = "._content_1kp3y_20";
-  var NATIVE_QUOTE_AVATAR_SELECTOR = "a._avatar_1kp3y_16";
   function getQuoteAuthorLink(element, pointer) {
-    const directAvatar = element.closest(NATIVE_QUOTE_AVATAR_SELECTOR);
+    const directAvatar = element.closest(QUOTE_AVATAR_SELECTOR);
     if (directAvatar) return directAvatar;
     if (!pointer || !Number.isFinite(pointer.clientX) || !Number.isFinite(pointer.clientY)) return null;
-    const content = element.closest(NATIVE_QUOTE_CONTENT_SELECTOR);
+    const content = element.closest(QUOTE_CONTENT_SELECTOR);
     const name = content?.firstChild;
     if (name?.nodeType !== Node.TEXT_NODE || !name.nextSibling?.textContent?.startsWith(":")) return null;
-    const avatar = content.closest("._main_1kp3y_9")?.querySelector(NATIVE_QUOTE_AVATAR_SELECTOR);
+    const avatar = content.closest(QUOTE_MAIN_SELECTOR)?.querySelector(QUOTE_AVATAR_SELECTOR);
     if (!avatar) return null;
     const range = document.createRange();
     range.selectNodeContents(name);
@@ -1095,25 +1238,6 @@
   var hideTimer = null;
   var hoverTimer = null;
   var requestSequence = 0;
-  function isDarkModeActive() {
-    const root = document.documentElement;
-    const body = document.body;
-    if (root.getAttribute("data-mantine-color-scheme") === "dark") return true;
-    if (root.getAttribute("data-theme") === "dark") return true;
-    if (root.classList.contains("dark") || body?.classList.contains("dark")) return true;
-    const background = getComputedStyle(body || root).backgroundColor || "";
-    const match = background.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
-    if (!match) return false;
-    const [red, green, blue] = [Number(match[1]), Number(match[2]), Number(match[3])];
-    const luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
-    return luminance < 0.45;
-  }
-  function applyPopupTheme(card) {
-    const dark = isDarkModeActive();
-    card.classList.toggle("jp-dark", dark);
-    const sponsor = card.querySelector(".jp-sponsor-icon");
-    if (sponsor) sponsor.src = dark ? sponsor.dataset.darkSrc : sponsor.dataset.lightSrc;
-  }
   function isProfileHoverLink(element) {
     if (!(element instanceof Element)) return false;
     return element.matches(PROFILE_HOVER_CONTENT_SELECTOR) || !!element.querySelector(PROFILE_HOVER_CONTENT_SELECTOR);
@@ -1164,15 +1288,6 @@
       return null;
     }
   }
-  function removePopup() {
-    document.getElementById(POPUP_ID)?.remove();
-  }
-  function createPopupCard() {
-    removePopup();
-    const card = document.createElement("div");
-    card.id = POPUP_ID;
-    return card;
-  }
   function cancelHide() {
     clearTimeout(hideTimer);
     hideTimer = null;
@@ -1185,24 +1300,12 @@
     requestSequence += 1;
     cancelHide();
     cancelHover();
-    removePopup();
+    document.getElementById(POPUP_ID)?.remove();
     activeLink = null;
   }
   function hidePopupSoon() {
     cancelHide();
     hideTimer = setTimeout(closePopup, 160);
-  }
-  function positionCard(card, anchor) {
-    const anchorRect = anchor.getBoundingClientRect();
-    const cardRect = card.getBoundingClientRect();
-    let left = anchorRect.left;
-    let top = anchorRect.bottom + 8;
-    if (left + cardRect.width > innerWidth - 10) left = innerWidth - cardRect.width - 10;
-    if (left < 10) left = 10;
-    if (top + cardRect.height > innerHeight - 10) top = anchorRect.top - cardRect.height - 8;
-    if (top < 10) top = 10;
-    card.style.left = `${left}px`;
-    card.style.top = `${top}px`;
   }
   function forwardCustomPopupWheel(event) {
     const card = event.currentTarget;
@@ -1219,150 +1322,15 @@
         return;
       }
     }
-    const scroller = findScrollableContainer(
-      activeLink instanceof Element ? activeLink : document.body
-    );
-    if (!scroller) return;
-    event.preventDefault();
-    scroller.scrollBy({
-      top: event.deltaY,
-      left: event.deltaX,
-      behavior: "auto"
-    });
-  }
-  function bindCardControls(card) {
-    card.addEventListener("mouseenter", cancelHide);
-    card.addEventListener("mouseleave", hidePopupSoon);
-    card.addEventListener("wheel", forwardCustomPopupWheel, { passive: false });
+    forwardWheelToScrollContainer(event, activeLink instanceof Element ? activeLink : document.body);
   }
   function mountCard(card, anchor) {
     applyPopupTheme(card);
     document.body.appendChild(card);
-    bindCardControls(card);
+    card.addEventListener("mouseenter", cancelHide);
+    card.addEventListener("mouseleave", hidePopupSoon);
+    card.addEventListener("wheel", forwardCustomPopupWheel, { passive: false });
     positionCard(card, anchor);
-  }
-  function renderLoadingCard(anchor) {
-    const card = createPopupCard();
-    card.innerHTML = `
-    <div class="jp-scroll">
-      <div class="jp-head">
-        <div class="jp-skeleton jp-skeleton-avatar"></div>
-        <div class="jp-info jp-skeleton-group">
-          <div class="jp-skeleton jp-skeleton-line jp-skeleton-name"></div>
-          <div class="jp-skeleton jp-skeleton-line jp-skeleton-meta"></div>
-        </div>
-      </div>
-      <div class="jp-tags">
-        <span class="jp-skeleton jp-skeleton-chip"></span>
-        <span class="jp-skeleton jp-skeleton-chip jp-skeleton-chip-wide"></span>
-      </div>
-      <div class="jp-skeleton jp-skeleton-line"></div>
-      <div class="jp-skeleton jp-skeleton-line jp-skeleton-line-short"></div>
-      <div class="jp-skeleton jp-skeleton-button"></div>
-    </div>
-  `;
-    mountCard(card, anchor);
-  }
-  function renderErrorCard(anchor, message) {
-    const card = createPopupCard();
-    card.innerHTML = `
-    <div class="jp-scroll">
-      <div class="jp-status">
-        <div class="jp-status-title">\u8D44\u6599\u6682\u65F6\u4E0D\u53EF\u7528</div>
-        <div class="jp-status-text"></div>
-      </div>
-    </div>
-  `;
-    card.querySelector(".jp-status-text").textContent = message;
-    mountCard(card, anchor);
-  }
-  function appendTag(container, { text, imageUrl, gender }) {
-    const tag = document.createElement("span");
-    tag.className = `jp-tag${gender ? ` jp-gender-${gender}` : ""}`;
-    if (imageUrl) {
-      const image = document.createElement("img");
-      image.src = imageUrl;
-      image.alt = gender === "m" ? "\u7537" : gender === "f" ? "\u5973" : text;
-      image.referrerPolicy = "no-referrer";
-      tag.appendChild(image);
-    }
-    if (text) tag.appendChild(document.createTextNode(text));
-    container.appendChild(tag);
-  }
-  function profileUrl(username) {
-    return new URL(`/u/${encodeURIComponent(stringValue(username))}`, "https://web.okjike.com").href;
-  }
-  function bindFollowButton(button, user) {
-    if (user.isSelf) {
-      button.remove();
-      return;
-    }
-    let isFollowing = !!user.following;
-    const renderFollowState = () => {
-      button.textContent = isFollowing ? "\u5DF2\u5173\u6CE8" : "\u5173\u6CE8";
-      button.classList.toggle("jp-following", isFollowing);
-    };
-    renderFollowState();
-    button.addEventListener("click", async (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      button.disabled = true;
-      const updated = await toggleFollow(user.username, isFollowing);
-      if (updated) {
-        isFollowing = !isFollowing;
-        renderFollowState();
-      }
-      button.disabled = false;
-    });
-  }
-  function renderCard(user, anchor) {
-    const card = createPopupCard();
-    card.innerHTML = `
-    <div class="jp-scroll">
-      <div class="jp-head">
-        <a class="jp-av-link"><img class="jp-av" alt=""><img class="jp-sponsor-icon" alt="\u8D5E\u52A9\u8005"></a>
-        <div class="jp-info">
-          <a class="jp-name"><span class="jp-screen-name"></span></a>
-          <div class="jp-stats">
-            <span><b class="jp-following-count"></b><span>\u5173\u6CE8</span></span>
-            <span><b class="jp-follower-count"></b><span>\u88AB\u5173\u6CE8</span></span>
-          </div>
-        </div>
-      </div>
-      <div class="jp-tags"></div>
-      <div class="jp-bio"></div>
-      <button class="jp-follow" type="button"></button>
-    </div>
-  `;
-    const url = profileUrl(user.username);
-    card.querySelectorAll(".jp-av-link, .jp-name").forEach((link) => {
-      link.href = url;
-    });
-    const avatarUrl = safeHttpUrl(
-      user.avatarImage?.thumbnailUrl || user.avatarImage?.picUrl
-    );
-    const avatar = card.querySelector(".jp-av");
-    if (avatarUrl) avatar.src = avatarUrl;
-    else avatar.remove();
-    const sponsor = card.querySelector(".jp-sponsor-icon");
-    const sponsorIcons = getProfileSponsorIcons(user);
-    if (sponsorIcons.light) {
-      sponsor.dataset.lightSrc = sponsorIcons.light;
-      sponsor.dataset.darkSrc = sponsorIcons.dark;
-    } else sponsor.remove();
-    card.querySelector(".jp-screen-name").textContent = stringValue(user.screenName);
-    card.querySelector(".jp-following-count").textContent = String(user.statsCount?.followingCount ?? 0);
-    card.querySelector(".jp-follower-count").textContent = String(
-      user.statsCount?.followedCount ?? user.statsCount?.followerCount ?? 0
-    );
-    const tags = card.querySelector(".jp-tags");
-    for (const tag of getProfileTags(user)) appendTag(tags, tag);
-    if (!tags.children.length) tags.remove();
-    const bio = card.querySelector(".jp-bio");
-    bio.textContent = stringValue(user.bio || user.briefIntro);
-    if (!bio.textContent) bio.remove();
-    bindFollowButton(card.querySelector(".jp-follow"), user);
-    mountCard(card, anchor);
   }
   function scheduleShow(link, { immediate = false } = {}) {
     cancelHover();
@@ -1381,19 +1349,19 @@
     if (!id) return;
     const sequence = ++requestSequence;
     log("hover", id);
-    renderLoadingCard(link);
+    mountCard(buildLoadingCard(), link);
     if (!hasJikeAuthToken()) {
-      renderErrorCard(link, "\u672A\u68C0\u6D4B\u5230\u767B\u5F55\u72B6\u6001\uFF0C\u65E0\u6CD5\u52A0\u8F7D\u7528\u6237\u8D44\u6599\u3002");
+      mountCard(buildErrorCard("\u672A\u68C0\u6D4B\u5230\u767B\u5F55\u72B6\u6001\uFF0C\u65E0\u6CD5\u52A0\u8F7D\u7528\u6237\u8D44\u6599\u3002"), link);
       return;
     }
     const user = await fetchUser(id);
     if (sequence !== requestSequence || activeLink !== link) return;
     if (user === AUTH_EXPIRED) {
-      renderErrorCard(link, "\u767B\u5F55\u72B6\u6001\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u5237\u65B0\u9875\u9762\u6216\u91CD\u65B0\u767B\u5F55\u540E\u518D\u8BD5\u3002");
+      mountCard(buildErrorCard("\u767B\u5F55\u72B6\u6001\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u5237\u65B0\u9875\u9762\u6216\u91CD\u65B0\u767B\u5F55\u540E\u518D\u8BD5\u3002"), link);
     } else if (!user) {
-      renderErrorCard(link, "\u63A5\u53E3\u6CA1\u6709\u8FD4\u56DE\u8D44\u6599\uFF0C\u53EF\u80FD\u662F\u7F51\u7EDC\u6CE2\u52A8\u6216\u9875\u9762\u7ED3\u6784\u5DF2\u53D8\u66F4\u3002");
+      mountCard(buildErrorCard("\u63A5\u53E3\u6CA1\u6709\u8FD4\u56DE\u8D44\u6599\uFF0C\u53EF\u80FD\u662F\u7F51\u7EDC\u6CE2\u52A8\u6216\u9875\u9762\u7ED3\u6784\u5DF2\u53D8\u66F4\u3002"), link);
     } else {
-      renderCard(user, link);
+      mountCard(buildProfileCard(user), link);
     }
   }
   function syncOpenPopupTheme() {
@@ -1423,7 +1391,7 @@
     for (const eventName of ["pointerover", "mouseover", "focusin"]) {
       document.addEventListener(eventName, (event) => {
         if (!(event.target instanceof Element)) return;
-        const avatar = event.target.closest(NATIVE_QUOTE_AVATAR_SELECTOR);
+        const avatar = event.target.closest(QUOTE_AVATAR_SELECTOR);
         if (!avatar) return;
         event.stopPropagation();
         if (eventName === "mouseover") handleHover(event);
@@ -1432,7 +1400,7 @@
     }
     document.body.addEventListener("mouseover", handleHover);
     document.body.addEventListener("mousemove", (event) => {
-      if (event.target instanceof Element && event.target.closest(NATIVE_QUOTE_CONTENT_SELECTOR)) {
+      if (event.target instanceof Element && event.target.closest(QUOTE_CONTENT_SELECTOR)) {
         handleHover(event);
       }
     });
@@ -1582,6 +1550,7 @@
     void injectUserStyle().then(scheduleLayoutSync);
     installLightboxZoom();
     installScrollEnhancements();
+    installPostLocationTooltips();
     installProfileCards();
     log("ready");
   }

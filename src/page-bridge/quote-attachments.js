@@ -1,9 +1,10 @@
+import { stopEventPropagation } from "../shared/dom.js";
+import { QUOTE_CONTENT_SELECTOR, QUOTE_MAIN_SELECTOR } from "../shared/jike-selectors.js";
 import { safeHttpUrl } from "../shared/values.js";
 import { linkPresentation } from "../shared/link-presentation.js";
 import { openLightbox } from "./lightbox.js";
 import { fullPictureUrl, getLinkInfo, getPictures, linkImageUrl, pictureUrl } from "./post-data.js";
 
-const QUOTE_MAIN_SELECTOR = "._main_1kp3y_9";
 const MEDIA_CLASS = "jp-repost-media";
 const MEDIA_ITEM_CLASS = "jp-repost-media-item";
 const MEDIA_IMAGE_CLASS = "jp-repost-media-img";
@@ -68,7 +69,7 @@ export function syncAttachmentGapOffset(card) {
   if (!attachments.length) return;
 
   const main = card.querySelector(QUOTE_MAIN_SELECTOR);
-  const content = card.querySelector("._content_1kp3y_20");
+  const content = card.querySelector(QUOTE_CONTENT_SELECTOR);
   if (!(main instanceof HTMLElement) || !(content instanceof HTMLElement)) return;
 
   const mainBottom = main.getBoundingClientRect().bottom;
@@ -102,12 +103,6 @@ function syncSingleImageWidth(media, picture) {
   media.style.setProperty("--jp-repost-media-aspect-ratio", `${width} / ${height}`);
 }
 
-function stopAttachmentEventPropagation(element) {
-  for (const eventName of ["click", "pointerdown", "keydown"]) {
-    element.addEventListener(eventName, (event) => event.stopPropagation());
-  }
-}
-
 function createLinkCard(linkInfo) {
   const presentation = linkPresentation(linkInfo);
   const href = safeHttpUrl(linkInfo?.linkUrl);
@@ -119,7 +114,7 @@ function createLinkCard(linkInfo) {
     card.target = "_blank";
     card.rel = "noopener noreferrer";
   }
-  stopAttachmentEventPropagation(card);
+  stopEventPropagation(card);
 
   const imageUrl = safeHttpUrl(linkImageUrl(linkInfo));
   if (imageUrl) {
@@ -241,7 +236,7 @@ export function renderVideo(card, source, url) {
     video.preload = "metadata";
     video.src = url;
     video.setAttribute("aria-label", "转发原帖视频");
-    stopAttachmentEventPropagation(video);
+    stopEventPropagation(video);
     return video;
   } : null);
   if (video) {

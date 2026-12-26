@@ -1,3 +1,4 @@
+import { QUOTE_CARD_SELECTOR as SHARED_QUOTE_CARD_SELECTOR } from "../shared/jike-selectors.js";
 import { fetchPostDetail, fetchVideoUrl } from "./post-api.js";
 import { renderQuoteSource } from "./quote-source.js";
 import {
@@ -8,7 +9,7 @@ import {
   isPostLike, linkImageUrl, shouldFetchDetail, shouldFetchLinkImage,
 } from "./post-data.js";
 
-export const QUOTE_CARD_SELECTOR = "._root_1kp3y_1";
+export const QUOTE_CARD_SELECTOR = SHARED_QUOTE_CARD_SELECTOR;
 const cardSyncs = new WeakMap();
 
 export async function syncQuoteCard(card) {
@@ -45,23 +46,18 @@ export async function syncQuoteCard(card) {
 
   // Video lookup does not delay the link and image previews.
   const sourceCard = renderQuoteSource(card, isPostLike(target) ? target : null);
-  const belongsToTarget = (source) => sourceCard && source
-    && source.type === target.type && source.id === target.id;
-  renderLink(card, belongsToTarget(linkSource) ? null : linkSource);
-  renderMedia(card, belongsToTarget(mediaSource) ? null : mediaSource);
-  if (sourceCard) {
-    renderLink(sourceCard, belongsToTarget(linkSource) ? linkSource : null);
-    renderMedia(sourceCard, belongsToTarget(mediaSource) ? mediaSource : null);
-  }
+  const renderForOwner = (source, render) => {
+    const onTarget = !!(sourceCard && source && source.type === target.type && source.id === target.id);
+    render(card, onTarget ? null : source);
+    if (sourceCard) render(sourceCard, onTarget ? source : null);
+  };
+
+  renderForOwner(linkSource, renderLink);
+  renderForOwner(mediaSource, renderMedia);
   syncAttachmentGapOffset(card);
 
   const videoUrl = await videoUrlTask;
   if (!isCurrent()) return;
-  renderVideo(card, belongsToTarget(videoSource) ? null : videoSource,
-    belongsToTarget(videoSource) ? "" : videoUrl);
-  if (sourceCard) {
-    renderVideo(sourceCard, belongsToTarget(videoSource) ? videoSource : null,
-      belongsToTarget(videoSource) ? videoUrl : "");
-  }
+  renderForOwner(videoSource, (container, source) => renderVideo(container, source, source ? videoUrl : ""));
   syncAttachmentGapOffset(card);
 }

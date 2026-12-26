@@ -2,25 +2,23 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { parseReleaseOptions } from "./release-options.mjs";
 
 import {
   readMicrosoftEdgeAddonsConfig,
   submitMicrosoftEdgeAddonsItem,
   uploadMicrosoftEdgeAddonsZip,
 } from "./microsoft-edge-addons-api.mjs";
+import { runReleaseCli } from "./release-options.mjs";
 import {
   ROOT,
-  assertCleanGit,
   assertNonEmptyFile,
-  readJson,
   run,
+  validateProjectVersions,
 } from "./script-utils.mjs";
 
 const PRODUCT_ID = "9cd2ac4e-c35f-466b-9636-2f6fee51c0c2";
 const DASHBOARD_URL = `https://partner.microsoft.com/dashboard/microsoftedge/${PRODUCT_ID}/packages/dashboard`;
 const REVIEW_NOTES_PATH = path.join(ROOT, "edge/review-notes.md");
-const CLEAN_GIT_ERROR = "Edge Add-ons upload and submit require a clean Git working tree.";
 
 function usage() {
   return `Usage: npm run release:edge -- [options]
@@ -36,21 +34,6 @@ Options:
 Credentials are read from EDGE_CLIENT_ID and EDGE_API_KEY, or from the shared
 macOS Keychain items documented in edge/README.md.
 `;
-}
-
-async function buildPackage() {
-  const [manifest, packageJson] = await Promise.all([
-    readJson("manifest.json"),
-    readJson("package.json"),
-  ]);
-  if (manifest.version !== packageJson.version) {
-    throw new Error(`Version mismatch: manifest.json=${manifest.version}, package.json=${packageJson.version}.`);
-  }
-  run("npm", ["run", "edge:package"]);
-  const zipPath = path.join(ROOT, `jike-polish-edge-v${manifest.version}.zip`);
-  const zipSize = await assertNonEmptyFile(zipPath, "Edge release package");
-  console.log(`Validated Edge package: ${path.basename(zipPath)} (${zipSize} bytes)`);
-  return { version: manifest.version, zipPath };
 }
 
 async function readReviewNotes(version) {
@@ -72,40 +55,35 @@ async function readReviewNotes(version) {
   return notes;
 }
 
-async function release(options) {
-  const usesApi = options.mode !== "package" && !options.dryRun;
-  if (usesApi) assertCleanGit(CLEAN_GIT_ERROR);
+async function buildPackage(options) {
+  const manifest = await validateProjectVersions();
+  run("npm", ["run", "edge:package"]);
+  const zipPath = path.join(ROOT, `jike-polish-edge-v${manifest.version}.zip`);
+  const zipSize = await assertNonEmptyFile(zipPath, "Edge release package");
+  console.log(`Validated Edge package: ${path.basename(zipPath)} (${zipSize} bytes)`);
+  const notes = options.mode === "submit" ? await readReviewNotes(manifest.version) : "";
+  return { version: manifest.version, zipPath, notes };
+}
 
-  const artifact = await buildPackage();
-  const notes = options.mode === "submit" ? await readReviewNotes(artifact.version) : "";
-  if (usesApi) assertCleanGit(CLEAN_GIT_ERROR);
+await runReleaseCli({
+  usage,
+  cleanGitError: "Edge Add-ons upload and submit require a clean Git working tree.",
+  build: buildPackage,
+  dryRunMessage: (options, { version }) => (
+    `Dry run: would ${options.mode} Edge v${version} for product ${PRODUCT_ID}.`
+  ),
+  publish: async (options, { version, zipPath, notes }) => {
+    const config = readMicrosoftEdgeAddonsConfig({
+      ...process.env,
+      EDGE_PRODUCT_ID: PRODUCT_ID,
+    });
+    await uploadMicrosoftEdgeAddonsZip(config, zipPath);
+    console.log("Microsoft Edge Add-ons package upload: validated");
 
-  if (options.mode === "package" || options.dryRun) {
-    if (options.dryRun && options.mode !== "package") {
-      console.log(`Dry run: would ${options.mode} Edge v${artifact.version} for product ${PRODUCT_ID}.`);
+    if (options.mode === "submit") {
+      await submitMicrosoftEdgeAddonsItem(config, notes);
+      console.log(`Microsoft Edge Add-ons v${version}: submitted for review`);
     }
-    return;
-  }
-
-  const config = readMicrosoftEdgeAddonsConfig({
-    ...process.env,
-    EDGE_PRODUCT_ID: PRODUCT_ID,
-  });
-  await uploadMicrosoftEdgeAddonsZip(config, artifact.zipPath);
-  console.log("Microsoft Edge Add-ons package upload: validated");
-
-  if (options.mode === "submit") {
-    await submitMicrosoftEdgeAddonsItem(config, notes);
-    console.log(`Microsoft Edge Add-ons v${artifact.version}: submitted for review`);
-  }
-  console.log(`Review status: ${DASHBOARD_URL}`);
-}
-
-try {
-  const options = parseReleaseOptions(process.argv.slice(2));
-  if (options.help) process.stdout.write(usage());
-  else await release(options);
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-}
+    console.log(`Review status: ${DASHBOARD_URL}`);
+  },
+});

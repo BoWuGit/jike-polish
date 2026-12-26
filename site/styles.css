@@ -10,9 +10,7 @@
   --surface: #fff;
   --surface-glass: rgba(255, 255, 255, 0.72);
   --surface-glass-strong: rgba(255, 255, 255, 0.86);
-  --surface-subtle: #fbfcfe;
   --page-subtle: #f7f9fc;
-  --badge: #eef1f6;
   --code-surface: #f1f4fa;
   --ink: #111b3f;
   --muted: #65708d;
@@ -27,7 +25,6 @@
   --blue-solid: #203b99;
   --blue-deep: #172b78;
   --blue-gradient-end: #2754a8;
-  --blue-card-gradient-end: #2354a5;
   --on-blue: #fff;
   --line: #dfe5f1;
   --line-hover: #b9c5dd;
@@ -40,8 +37,6 @@
   --shadow-button: 0 13px 27px rgba(29, 53, 133, 0.24);
   --shadow-button-hover: 0 17px 32px rgba(29, 53, 133, 0.3);
   --shadow-card-hover: 0 16px 35px rgba(31, 54, 118, 0.1);
-  --shadow-primary-card: 0 15px 35px rgba(26, 51, 130, 0.2);
-  --shadow-primary-card-hover: 0 19px 40px rgba(26, 51, 130, 0.28);
   --shadow-frame: 0 22px 60px rgba(27, 49, 105, 0.09);
   --shadow-frame-highlight: 0 26px 68px rgba(27, 56, 137, 0.14);
   --shadow-legal: 0 20px 55px rgba(27, 49, 105, 0.08);
@@ -799,9 +794,7 @@ footer > p {
   --surface: #131a2b;
   --surface-glass: rgba(19, 26, 43, 0.78);
   --surface-glass-strong: rgba(19, 26, 43, 0.9);
-  --surface-subtle: #0f1626;
   --page-subtle: #080d19;
-  --badge: #202b43;
   --code-surface: #1a2438;
   --ink: #eef3ff;
   --muted: #aeb9d0;
@@ -816,7 +809,6 @@ footer > p {
   --blue-solid: #315db9;
   --blue-deep: #294fa4;
   --blue-gradient-end: #376bc7;
-  --blue-card-gradient-end: #376bc7;
   --line: #2b3650;
   --line-hover: #465779;
   --frame-line: #303d5b;
@@ -828,8 +820,6 @@ footer > p {
   --shadow-button: 0 13px 27px rgba(0, 0, 0, 0.32);
   --shadow-button-hover: 0 17px 32px rgba(0, 0, 0, 0.42);
   --shadow-card-hover: 0 16px 35px rgba(0, 0, 0, 0.3);
-  --shadow-primary-card: 0 15px 35px rgba(0, 0, 0, 0.3);
-  --shadow-primary-card-hover: 0 19px 40px rgba(0, 0, 0, 0.42);
   --shadow-frame: 0 22px 60px rgba(0, 0, 0, 0.28);
   --shadow-frame-highlight: 0 26px 68px rgba(0, 0, 0, 0.38);
   --shadow-legal: 0 20px 55px rgba(0, 0, 0, 0.3);
@@ -842,9 +832,7 @@ footer > p {
     --surface: #131a2b;
     --surface-glass: rgba(19, 26, 43, 0.78);
     --surface-glass-strong: rgba(19, 26, 43, 0.9);
-    --surface-subtle: #0f1626;
     --page-subtle: #080d19;
-    --badge: #202b43;
     --code-surface: #1a2438;
     --ink: #eef3ff;
     --muted: #aeb9d0;
@@ -859,7 +847,6 @@ footer > p {
     --blue-solid: #315db9;
     --blue-deep: #294fa4;
     --blue-gradient-end: #376bc7;
-    --blue-card-gradient-end: #376bc7;
     --line: #2b3650;
     --line-hover: #465779;
     --frame-line: #303d5b;
@@ -871,8 +858,6 @@ footer > p {
     --shadow-button: 0 13px 27px rgba(0, 0, 0, 0.32);
     --shadow-button-hover: 0 17px 32px rgba(0, 0, 0, 0.42);
     --shadow-card-hover: 0 16px 35px rgba(0, 0, 0, 0.3);
-    --shadow-primary-card: 0 15px 35px rgba(0, 0, 0, 0.3);
-    --shadow-primary-card-hover: 0 19px 40px rgba(0, 0, 0, 0.42);
     --shadow-frame: 0 22px 60px rgba(0, 0, 0, 0.28);
     --shadow-frame-highlight: 0 26px 68px rgba(0, 0, 0, 0.38);
     --shadow-legal: 0 20px 55px rgba(0, 0, 0, 0.3);
@@ -897,14 +882,9 @@ footer > p {
     grid-row: auto;
   }
 
-  .hero-intro h1 {
-    margin-right: auto;
-    margin-left: auto;
-  }
-
+  .hero-intro h1,
   .hero-lead {
-    margin-right: auto;
-    margin-left: auto;
+    margin-inline: auto;
   }
 
   .hero-download {

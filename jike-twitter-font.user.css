@@ -27,19 +27,7 @@
      ============================================================ */
 
   :root, html {
-    --jp-font-family:
-      -apple-system,
-      BlinkMacSystemFont,
-      "Segoe UI",
-      Roboto,
-      "Helvetica Neue",
-      "PingFang SC",
-      "Microsoft YaHei",
-      "Hiragino Sans GB",
-      "Noto Sans SC",
-      "Noto Sans CJK SC",
-      Arial,
-      sans-serif !important;
+    --jp-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", "Noto Sans CJK SC", Arial, sans-serif !important;
     font-family: var(--jp-font-family) !important;
 
     /* 行高：Twitter 正文约 1.5625（25px/16px） */
@@ -188,13 +176,12 @@
         两种都需要覆盖。
      ============================================================ */
 
-  /* 默认 variant：<a> 继承字重，需要直接设置 */
+  ._screenName_gw2sk_66,
+  ._screenName_yuyf0_19,
+  ._title_10v18_41,
+  ._tabActive_6j6uq_23,
   ._username_1o1bm_7,
-  ._username_1o1bm_7 a {
-    font-weight: 650 !important;
-  }
-
-  /* 文字 variant（通知页等） */
+  ._username_1o1bm_7 a,
   ._usernameText_1o1bm_11 {
     font-weight: 650 !important;
   }
@@ -238,29 +225,6 @@
     font-weight: 650 !important;
   }
 
-  ._title_10v18_41 {
-    font-weight: 650 !important;
-  }
-
-  /* 导航 Tab */
-  ._tabActive_6j6uq_23 {
-    font-weight: 650 !important;
-  }
-
-  /* ============================================================
-     7. 用户个人页
-        大屏：screenName 36px fw:500 → fw:700
-        小屏：screenName 20px fw:500 → fw:700
-     ============================================================ */
-
-  ._screenName_gw2sk_66 {
-    font-weight: 650 !important;
-  }
-
-  ._screenName_yuyf0_19 {
-    font-weight: 650 !important;
-  }
-
   /* ============================================================
      8. 通知页各类卡片
         时间戳 footer：12px → 13px
@@ -285,14 +249,7 @@
 
   ._sectionYear_qlece_12,
   ._sectionMonth_qlece_26 {
-    font-family:
-      -apple-system,
-      BlinkMacSystemFont,
-      "Segoe UI",
-      "PingFang SC",
-      "Microsoft YaHei",
-      "Noto Sans SC",
-      sans-serif !important;
+    font-family: var(--jp-font-family) !important;
   }
 
   /* ============================================================
@@ -302,6 +259,10 @@
         否则截断高度和容器高度不匹配，底部出现白缝「污点」。
         Hover/键盘聚焦引用卡片时解除 2 行截断，长内容限制高度并在卡片内滚动。
      ============================================================ */
+
+  ._root_1kp3y_1 ._content_1kp3y_20 {
+    color: var(--tint-primary, inherit) !important;
+  }
 
   ._content_1kp3y_20 {
     /* 保留原帖的换行与空行，避免转发正文的段落挤在一起。 */
@@ -457,16 +418,20 @@
     width: min(var(--jp-repost-media-width, 100%), calc(100% - 3.25rem * var(--mantine-scale))) !important;
   }
 
+  /* 转发卡片正文与附件共享的左缩进 */
+  ._root_1kp3y_1 :is(.jp-repost-link, .jp-repost-media, .jp-repost-video:not(:fullscreen)) {
+    width: calc(100% - 3.25rem * var(--mantine-scale)) !important;
+    margin-left: calc(3.25rem * var(--mantine-scale)) !important;
+  }
+
   ._root_1kp3y_1 .jp-repost-link {
     display: grid !important;
     grid-template-columns: calc(3.625rem * var(--mantine-scale)) minmax(0, 1fr) !important;
     align-items: center !important;
     gap: calc(1rem * var(--mantine-scale)) !important;
-    width: calc(100% - 3.25rem * var(--mantine-scale)) !important;
     min-height: calc(5.125rem * var(--mantine-scale)) !important;
     box-sizing: border-box !important;
     margin-top: var(--jp-repost-attachment-offset, 0px) !important;
-    margin-left: calc(3.25rem * var(--mantine-scale)) !important;
     padding: calc(.75rem * var(--mantine-scale)) !important;
     overflow: hidden !important;
     border: 0 !important;
@@ -536,9 +501,7 @@
   ._root_1kp3y_1 .jp-repost-media {
     display: grid !important;
     gap: 4px !important;
-    width: calc(100% - 3.25rem * var(--mantine-scale)) !important;
     margin-top: var(--jp-repost-attachment-offset, 0px) !important;
-    margin-left: calc(3.25rem * var(--mantine-scale)) !important;
     overflow: hidden !important;
     border-radius: calc(.75rem * var(--mantine-scale)) !important;
     background: var(--bg-on-body-2, #f2f3f5) !important;
@@ -548,7 +511,6 @@
     display: block !important;
     width: min(var(--jp-repost-media-width, calc(100% - 3.25rem * var(--mantine-scale))), calc(100% - 3.25rem * var(--mantine-scale))) !important;
     aspect-ratio: var(--jp-repost-media-aspect-ratio, auto) !important;
-    background: var(--bg-on-body-2, #f2f3f5) !important;
   }
 
   ._root_1kp3y_1 .jp-repost-media[data-count="2"] {
@@ -596,19 +558,12 @@
     user-select: none !important;
   }
 
-  ._root_1kp3y_1 .jp-repost-media[data-count="1"] .jp-repost-media-img {
-    height: 100% !important;
-    max-height: none !important;
-    object-fit: cover !important;
-  }
-
   ._root_1kp3y_1 .jp-repost-video:not(:fullscreen) {
     display: block !important;
     width: fit-content !important;
     max-width: calc(100% - 3.25rem * var(--mantine-scale)) !important;
     height: calc(22.75rem * var(--mantine-scale)) !important;
     margin-top: var(--jp-repost-attachment-offset, 0px) !important;
-    margin-left: calc(3.25rem * var(--mantine-scale)) !important;
     border-radius: calc(.5rem * var(--mantine-scale)) !important;
     object-fit: cover !important;
   }
@@ -855,7 +810,6 @@
     }
   }
 
-  html[data-mantine-color-scheme="dark"],
   [data-mantine-color-scheme="dark"] {
     --jp-text-secondary: #b7bfcc;
     --jp-text-tertiary: #969fb0;
@@ -958,27 +912,18 @@
   }
 
   /* 左栏默认更克制，hover/active 再抬起来 */
-  [class*="navbar_desktopStack_"] a:not(.jike-logo),
   [class*="_desktopStack_"] a:not(.jike-logo) {
     color: var(--jp-nav-muted, #4f5663) !important;
     transition: background-color .15s ease, color .15s ease !important;
   }
 
-  [class*="navbar_desktopStack_"] a:not(.jike-logo):hover,
   [class*="_desktopStack_"] a:not(.jike-logo):hover,
-  [class*="navbar_desktopStack_"] a[aria-current="page"],
   [class*="_desktopStack_"] a[aria-current="page"] {
     color: var(--color-text-primary, #1d2129) !important;
   }
 
-  [class*="navbar_desktopStack_"]::after,
   [class*="_desktopStack_"]::after {
     border-color: var(--jp-divider-muted, rgba(15, 23, 42, 0.08)) !important;
-  }
-
-  /* 引用卡片正文跟随即刻原生主题色，避免暗色模式下对比度过低 */
-  ._root_1kp3y_1 ._content_1kp3y_20 {
-    color: var(--tint-primary, inherit) !important;
   }
 
   /* ============================================================
@@ -1014,15 +959,7 @@
     }
 
     /* 左栏定位 */
-    [class*="navbar_desktopStack_"],
-    [class*="_desktopStack_"] {
-      left: var(--jp-nav-left) !important;
-    }
-
-    .mantine-ScrollArea-content > .mantine-Stack-root[class*="navbar"][class*="_desktopStack_"],
-    .mantine-ScrollArea-content > .mantine-Stack-root[class*="navbar_desktopStack_"],
-    .mantine-ScrollArea-content > .mantine-Stack-root[class*="_desktopStack_"],
-    .mantine-ScrollArea-content > [class*="navbar_desktopStack_"],
+    [class*="_desktopStack_"],
     .mantine-ScrollArea-content > [class*="_desktopStack_"] {
       left: var(--jp-nav-left) !important;
     }

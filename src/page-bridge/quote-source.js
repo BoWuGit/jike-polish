@@ -1,4 +1,5 @@
-import { safeHttpUrl, stringValue } from "../shared/values.js";
+import { stopEventPropagation } from "../shared/dom.js";
+import { jikeProfileUrl, safeHttpUrl, stringValue } from "../shared/values.js";
 import { syncAttachment } from "./quote-attachments.js";
 
 /** Keep a repost's target and its attachments visibly separate from the reposter. */
@@ -7,9 +8,7 @@ export function renderQuoteSource(card, source) {
   const name = stringValue(user?.screenName) || "未知作者";
   const avatar = safeHttpUrl(user?.avatarImage?.thumbnailUrl || user?.profileImageUrl);
   const content = stringValue(source?.content);
-  const username = stringValue(user?.username);
-  const profileHref = username
-    ? `https://web.okjike.com/u/${encodeURIComponent(username)}` : "";
+  const profileHref = jikeProfileUrl(user?.username);
   const path = source?.type === "REPOST" ? "repost" : "post";
   const href = source && profileHref
     ? `${profileHref}/${path}/${encodeURIComponent(source.id)}`
@@ -19,9 +18,7 @@ export function renderQuoteSource(card, source) {
     const section = document.createElement("section");
     section.className = "jp-repost-source";
     // Empty space must not bubble into the outer repost's navigation handler.
-    for (const eventName of ["click", "pointerdown", "keydown"]) {
-      section.addEventListener(eventName, (event) => event.stopPropagation());
-    }
+    stopEventPropagation(section);
     return section;
   } : null);
   if (!section) return null;

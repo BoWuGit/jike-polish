@@ -4,6 +4,7 @@ import {
   copyFile,
   mkdir,
   readFile,
+  rm,
   stat,
   utimes,
 } from "node:fs/promises";
@@ -24,8 +25,42 @@ export function run(command, args, { cwd = ROOT, env = process.env, silent = fal
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed.`);
 }
 
+export function nodeBin(name) {
+  return path.join(ROOT, "node_modules/.bin", process.platform === "win32" ? `${name}.cmd` : name);
+}
+
 export async function readJson(relativePath) {
   return JSON.parse(await readFile(path.join(ROOT, relativePath), "utf8"));
+}
+
+export async function validateProjectVersions() {
+  const [manifest, packageJson, packageLock] = await Promise.all([
+    readJson("manifest.json"),
+    readJson("package.json"),
+    readJson("package-lock.json"),
+  ]);
+  const versions = new Map([
+    ["package.json", packageJson.version],
+    ["package-lock.json", packageLock.version],
+    ["package-lock.json packages['']", packageLock.packages?.[""]?.version],
+  ]);
+  for (const [source, version] of versions) {
+    if (version !== manifest.version) {
+      throw new Error(`Version mismatch: ${source}=${version}, manifest.json=${manifest.version}.`);
+    }
+  }
+  return manifest;
+}
+
+export function createDemoFileMap(targetDir) {
+  return new Map([
+    ["edge/demo/launcher.html", `${targetDir}/launcher.html`],
+    ["edge/demo/launcher.css", `${targetDir}/launcher.css`],
+    ["edge/demo/index.html", `${targetDir}/index.html`],
+    ["edge/demo/platform.css", `${targetDir}/platform.css`],
+    ["safari/JikePolish/JikePolish/Resources/Style.css", `${targetDir}/style.css`],
+    ["safari/JikePolish/JikePolish/Resources/Script.js", `${targetDir}/script.js`],
+  ]);
 }
 
 export async function copyProjectFile(directory, source, destination = source) {
@@ -40,6 +75,15 @@ export async function normalizeArchiveFiles(directory, files) {
     await chmod(stagedFile, 0o644);
     await utimes(stagedFile, ARCHIVE_MTIME, ARCHIVE_MTIME);
   }));
+}
+
+export async function createDeterministicZip(directory, output, files) {
+  await normalizeArchiveFiles(directory, files);
+  await rm(output, { force: true });
+  run("zip", ["-X", "-q", output, ...files], {
+    cwd: directory,
+    env: { ...process.env, TZ: "UTC" },
+  });
 }
 
 export async function assertNonEmptyFile(file, label) {

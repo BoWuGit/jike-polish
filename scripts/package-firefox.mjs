@@ -13,11 +13,13 @@ import path from "node:path";
 
 import {
   ROOT,
-  copyProjectFile,
   assertNonEmptyFile,
-  normalizeArchiveFiles,
-  readJson,
+  copyProjectFile,
+  createDemoFileMap,
+  createDeterministicZip,
+  nodeBin,
   run,
+  validateProjectVersions,
 } from "./script-utils.mjs";
 
 const BUILD_DIR = path.join(ROOT, "build/firefox");
@@ -39,14 +41,7 @@ const EXTENSION_FILES = new Map([
   ["jike-twitter-font.user.css", "jike-twitter-font.user.css"],
   ["jike-polish-page-bridge.js", "jike-polish-page-bridge.js"],
 ]);
-const DEMO_FILES = new Map([
-  ["edge/demo/launcher.html", "firefox-demo/launcher.html"],
-  ["edge/demo/launcher.css", "firefox-demo/launcher.css"],
-  ["edge/demo/index.html", "firefox-demo/index.html"],
-  ["edge/demo/platform.css", "firefox-demo/platform.css"],
-  ["safari/JikePolish/JikePolish/Resources/Style.css", "firefox-demo/style.css"],
-  ["safari/JikePolish/JikePolish/Resources/Script.js", "firefox-demo/script.js"],
-]);
+const DEMO_FILES = createDemoFileMap("firefox-demo");
 const PACKAGE_FILES = [
   "manifest.json",
   ...EXTENSION_FILES.values(),
@@ -95,13 +90,6 @@ async function listFiles(directory, relativePath = "") {
   return files.sort();
 }
 
-function zipFiles(directory, output, files) {
-  run("zip", ["-X", "-q", output, ...files], {
-    cwd: directory,
-    env: { ...process.env, TZ: "UTC" },
-  });
-}
-
 function createFirefoxManifest(manifest) {
   const gecko = manifest.browser_specific_settings?.gecko;
   if (gecko?.id !== FIREFOX_ID) {
@@ -132,25 +120,6 @@ function createFirefoxManifest(manifest) {
   return firefoxManifest;
 }
 
-async function validateVersions() {
-  const [manifest, packageJson, packageLock] = await Promise.all([
-    readJson("manifest.json"),
-    readJson("package.json"),
-    readJson("package-lock.json"),
-  ]);
-  const versions = new Map([
-    ["package.json", packageJson.version],
-    ["package-lock.json", packageLock.version],
-    ["package-lock.json packages['']", packageLock.packages?.[""]?.version],
-  ]);
-  for (const [source, version] of versions) {
-    if (version !== manifest.version) {
-      throw new Error(`Version mismatch: ${source}=${version}, manifest.json=${manifest.version}.`);
-    }
-  }
-  return manifest;
-}
-
 async function prepareExtension(manifest) {
   run("npm", ["run", "build"]);
   await rm(BUILD_DIR, { recursive: true, force: true });
@@ -169,14 +138,7 @@ async function prepareExtension(manifest) {
       copyProjectFile(BUILD_DIR, source, destination)
     )),
   ]);
-  await normalizeArchiveFiles(BUILD_DIR, PACKAGE_FILES);
-
-  const webExt = path.join(
-    ROOT,
-    "node_modules/.bin",
-    process.platform === "win32" ? "web-ext.cmd" : "web-ext",
-  );
-  run(webExt, [
+  run(nodeBin("web-ext"), [
     "lint",
     "--source-dir", BUILD_DIR,
     "--no-input",
@@ -186,14 +148,11 @@ async function prepareExtension(manifest) {
 
 async function createSourceArchive(version, output) {
   const stage = await mkdtemp(path.join(os.tmpdir(), "jike-polish-firefox-source-"));
-  const sourceRootName = `jike-polish-firefox-source-v${version}`;
-  const sourceRoot = path.join(stage, sourceRootName);
+  const sourceRoot = path.join(stage, `jike-polish-firefox-source-v${version}`);
   try {
     await Promise.all(SOURCE_ENTRIES.map((entry) => copyEntryInto(sourceRoot, entry)));
     const sourceFiles = await listFiles(stage);
-    await normalizeArchiveFiles(stage, sourceFiles);
-    await rm(output, { force: true });
-    zipFiles(stage, output, sourceFiles);
+    await createDeterministicZip(stage, output, sourceFiles);
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
@@ -205,7 +164,7 @@ async function assertArchive(output, label) {
 }
 
 async function prepareFirefox() {
-  const manifest = await validateVersions();
+  const manifest = await validateProjectVersions();
   await prepareExtension(manifest);
   return manifest;
 }
@@ -214,8 +173,7 @@ async function packageFirefox() {
   const manifest = await prepareFirefox();
   const extensionOutput = path.join(ROOT, `jike-polish-firefox-v${manifest.version}.zip`);
   const sourceOutput = path.join(ROOT, `jike-polish-firefox-source-v${manifest.version}.zip`);
-  await rm(extensionOutput, { force: true });
-  zipFiles(BUILD_DIR, extensionOutput, PACKAGE_FILES);
+  await createDeterministicZip(BUILD_DIR, extensionOutput, PACKAGE_FILES);
   await createSourceArchive(manifest.version, sourceOutput);
   await Promise.all([
     assertArchive(extensionOutput, "Firefox release package"),

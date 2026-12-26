@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 
+import { pollUntil, requestStoreJson, trimmedValue } from "./store-http.mjs";
+
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const API_BASE = "https://www.googleapis.com/chromewebstore/v1.1/items";
 const UPLOAD_BASE = "https://www.googleapis.com/upload/chromewebstore/v1.1/items";
@@ -10,33 +12,18 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 const UPLOAD_POLL_INTERVAL_MS = 2_000;
 const UPLOAD_POLL_TIMEOUT_MS = 120_000;
 
-function value(input) {
-  return String(input || "").trim();
-}
-
 export function readChromeWebStoreConfig(env = process.env) {
-  const missing = REQUIRED_ENV.filter((name) => !value(env[name]));
+  const missing = REQUIRED_ENV.filter((name) => !trimmedValue(env[name]));
   if (missing.length) {
     throw new Error(`Missing Chrome Web Store environment variables: ${missing.join(", ")}.`);
   }
 
   return {
-    extensionId: value(env.CWS_EXTENSION_ID),
-    clientId: value(env.CWS_CLIENT_ID),
-    clientSecret: value(env.CWS_CLIENT_SECRET),
-    refreshToken: value(env.CWS_REFRESH_TOKEN),
+    extensionId: trimmedValue(env.CWS_EXTENSION_ID),
+    clientId: trimmedValue(env.CWS_CLIENT_ID),
+    clientSecret: trimmedValue(env.CWS_CLIENT_SECRET),
+    refreshToken: trimmedValue(env.CWS_REFRESH_TOKEN),
   };
-}
-
-async function responseBody(response) {
-  const text = await response.text();
-  if (!text) return null;
-
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
 }
 
 function errorDetail(payload) {
@@ -57,31 +44,18 @@ function errorDetail(payload) {
   return "";
 }
 
-async function requestJson(url, options, label, timeoutMs = REQUEST_TIMEOUT_MS) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  let response;
-  let payload;
-  try {
-    response = await fetch(url, { ...options, signal: controller.signal });
-    payload = await responseBody(response);
-  } catch (error) {
-    if (controller.signal.aborted) {
-      throw new Error(`${label} timed out after ${timeoutMs}ms.`);
-    }
-    throw new Error(`${label} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-  } finally {
-    clearTimeout(timeout);
-  }
-  if (!response.ok) {
-    const detail = errorDetail(payload);
-    throw new Error(`${label} failed with HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
-  }
-  return payload || {};
+async function requestJson(url, options, label, { timeoutMs = REQUEST_TIMEOUT_MS, fetchImpl = fetch } = {}) {
+  const { payload } = await requestStoreJson(url, options, {
+    label,
+    timeoutMs,
+    fetchImpl,
+    extractError: errorDetail,
+  });
+  return payload;
 }
 
 function assertSuccessfulUpload(payload) {
-  const state = value(payload.uploadState);
+  const state = trimmedValue(payload.uploadState);
   if (state === "SUCCESS") return payload;
   const detail = errorDetail(payload);
   if (!state) {
@@ -90,33 +64,39 @@ function assertSuccessfulUpload(payload) {
   throw new Error(`Chrome Web Store upload state was ${state}${detail ? `: ${detail}` : ""}`);
 }
 
-async function waitForUpload(config, token, initialPayload) {
+async function waitForUpload(config, token, initialPayload, options) {
   if (initialPayload.uploadState !== "IN_PROGRESS") return assertSuccessfulUpload(initialPayload);
+  const {
+    fetchImpl = fetch,
+    pollIntervalMs = UPLOAD_POLL_INTERVAL_MS,
+    pollTimeoutMs = UPLOAD_POLL_TIMEOUT_MS,
+  } = options;
 
-  const deadline = Date.now() + UPLOAD_POLL_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const remaining = deadline - Date.now();
-    await new Promise((resolve) => setTimeout(resolve, Math.min(UPLOAD_POLL_INTERVAL_MS, remaining)));
-    const requestBudget = deadline - Date.now();
-    if (requestBudget <= 0) break;
-    const payload = await requestJson(
-      `${API_BASE}/${encodeURIComponent(config.extensionId)}?projection=DRAFT`,
-      {
-        method: "GET",
-        headers: {
-          authorization: `Bearer ${token}`,
-          "x-goog-api-version": API_VERSION,
+  return pollUntil({
+    timeoutMs: pollTimeoutMs,
+    intervalMs: pollIntervalMs,
+    initialDelay: true,
+    label: "Chrome Web Store upload",
+    timeoutMessage: `Chrome Web Store upload remained IN_PROGRESS after ${pollTimeoutMs}ms.`,
+    step: async (remainingBudget) => {
+      const payload = await requestJson(
+        `${API_BASE}/${encodeURIComponent(config.extensionId)}?projection=DRAFT`,
+        {
+          method: "GET",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "x-goog-api-version": API_VERSION,
+          },
         },
-      },
-      "Chrome Web Store upload status",
-      Math.min(REQUEST_TIMEOUT_MS, requestBudget),
-    );
-    if (payload.uploadState !== "IN_PROGRESS") return assertSuccessfulUpload(payload);
-  }
-  throw new Error(`Chrome Web Store upload remained IN_PROGRESS after ${UPLOAD_POLL_TIMEOUT_MS}ms.`);
+        "Chrome Web Store upload status",
+        { timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remainingBudget), fetchImpl },
+      );
+      return payload.uploadState !== "IN_PROGRESS" ? assertSuccessfulUpload(payload) : undefined;
+    },
+  });
 }
 
-async function accessToken(config) {
+async function accessToken(config, fetchImpl) {
   const body = new URLSearchParams({
     client_id: config.clientId,
     client_secret: config.clientSecret,
@@ -131,16 +111,18 @@ async function accessToken(config) {
       body,
     },
     "Chrome Web Store OAuth token refresh",
+    { fetchImpl },
   );
 
-  if (!value(payload.access_token)) {
+  if (!trimmedValue(payload.access_token)) {
     throw new Error("Chrome Web Store OAuth response did not include an access token.");
   }
   return payload.access_token;
 }
 
-export async function uploadChromeWebStoreZip(config, zipPath) {
-  const token = await accessToken(config);
+export async function uploadChromeWebStoreZip(config, zipPath, options = {}) {
+  const fetchImpl = options.fetchImpl || fetch;
+  const token = await accessToken(config, fetchImpl);
   const zip = await readFile(zipPath);
   const payload = await requestJson(
     `${UPLOAD_BASE}/${encodeURIComponent(config.extensionId)}`,
@@ -155,13 +137,14 @@ export async function uploadChromeWebStoreZip(config, zipPath) {
       body: zip,
     },
     "Chrome Web Store upload",
-    UPLOAD_TIMEOUT_MS,
+    { timeoutMs: UPLOAD_TIMEOUT_MS, fetchImpl },
   );
-  return waitForUpload(config, token, payload);
+  return waitForUpload(config, token, payload, options);
 }
 
-export async function submitChromeWebStoreItem(config) {
-  const token = await accessToken(config);
+export async function submitChromeWebStoreItem(config, options = {}) {
+  const fetchImpl = options.fetchImpl || fetch;
+  const token = await accessToken(config, fetchImpl);
   const payload = await requestJson(
     `${API_BASE}/${encodeURIComponent(config.extensionId)}/publish`,
     {
@@ -172,8 +155,9 @@ export async function submitChromeWebStoreItem(config) {
       },
     },
     "Chrome Web Store submit for review",
+    { fetchImpl },
   );
-  const statuses = Array.isArray(payload.status) ? payload.status.map(value).filter(Boolean) : [];
+  const statuses = Array.isArray(payload.status) ? payload.status.map(trimmedValue).filter(Boolean) : [];
   if (!statuses.length || statuses.some((status) => status !== "OK")) {
     const detail = errorDetail(payload);
     const status = statuses.length ? statuses.join(", ") : "missing";

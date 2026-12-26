@@ -1,6 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 
+import {
+  isRealCredential,
+  pollUntil,
+  requestStoreJson,
+  trimmedValue,
+} from "./store-http.mjs";
+
 const API_ROOT = "https://api.addons.microsoftedge.microsoft.com";
 const KEYCHAIN_ACCOUNT = "bowugit";
 const KEYCHAIN_SERVICES = {
@@ -14,77 +21,37 @@ const POLL_TIMEOUT_MS = 10 * 60_000;
 const SUCCESS_STATUSES = new Set(["succeeded", "success", "completed"]);
 const FAILURE_STATUSES = new Set(["failed", "error", "cancelled", "canceled"]);
 
-function value(input) {
-  return String(input || "").trim();
-}
-
-function isCredential(input) {
-  return Boolean(input) && !/^(?:<.*>|replace[-_ ]?me|placeholder)$/i.test(input);
-}
-
 function readKeychainCredential(service) {
   const result = spawnSync(
     "security",
     ["find-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", service, "-w"],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
   );
-  return result.status === 0 ? value(result.stdout) : "";
+  return result.status === 0 ? trimmedValue(result.stdout) : "";
 }
 
 export function readMicrosoftEdgeAddonsConfig(
   env = process.env,
   keychainLookup = readKeychainCredential,
 ) {
-  const productId = value(env.EDGE_PRODUCT_ID);
-  const clientId = value(env.EDGE_CLIENT_ID) || value(keychainLookup(KEYCHAIN_SERVICES.clientId));
-  const apiKey = value(env.EDGE_API_KEY) || value(keychainLookup(KEYCHAIN_SERVICES.apiKey));
+  const productId = trimmedValue(env.EDGE_PRODUCT_ID);
+  const clientId = trimmedValue(env.EDGE_CLIENT_ID) || trimmedValue(keychainLookup(KEYCHAIN_SERVICES.clientId));
+  const apiKey = trimmedValue(env.EDGE_API_KEY) || trimmedValue(keychainLookup(KEYCHAIN_SERVICES.apiKey));
   const missing = [];
   if (!productId) missing.push("EDGE_PRODUCT_ID");
-  if (!isCredential(clientId)) missing.push("EDGE_CLIENT_ID or the client-ID Keychain item");
-  if (!isCredential(apiKey)) missing.push("EDGE_API_KEY or the API-key Keychain item");
+  if (!isRealCredential(clientId)) missing.push("EDGE_CLIENT_ID or the client-ID Keychain item");
+  if (!isRealCredential(apiKey)) missing.push("EDGE_API_KEY or the API-key Keychain item");
   if (missing.length) {
     throw new Error(`Missing Microsoft Edge Add-ons configuration: ${missing.join(", ")}.`);
   }
   return { productId, clientId, apiKey };
 }
 
-async function responseBody(response) {
-  const text = await response.text();
-  if (!text) return {};
-  try {
-    return JSON.parse(text);
-  } catch {
-    return { message: text.slice(0, 500) };
-  }
-}
-
 function errorDetail(payload) {
+  if (typeof payload === "string") return payload.slice(0, 500);
   if (!payload || typeof payload !== "object") return "";
   const detail = payload.message || payload.error?.message || payload.error;
   return typeof detail === "string" ? detail.slice(0, 500) : "";
-}
-
-async function request(url, options, label, timeoutMs, fetchImpl) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  let response;
-  let payload;
-  try {
-    response = await fetchImpl(url, { ...options, signal: controller.signal });
-    payload = await responseBody(response);
-  } catch (error) {
-    if (controller.signal.aborted) throw new Error(`${label} timed out after ${timeoutMs}ms.`);
-    throw new Error(`${label} failed: ${error instanceof Error ? error.message : String(error)}`, {
-      cause: error,
-    });
-  } finally {
-    clearTimeout(timeout);
-  }
-  if (!response.ok) {
-    const detail = errorDetail(payload);
-    throw new Error(`${label} failed with HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
-  }
-  return { response, payload };
 }
 
 function authHeaders(config) {
@@ -102,12 +69,10 @@ function operationId(response, label) {
 }
 
 async function startOperation(path, options, label, fetchImpl, timeoutMs) {
-  const { response } = await request(
+  const { response } = await requestStoreJson(
     `${API_ROOT}${path}`,
     options,
-    label,
-    timeoutMs,
-    fetchImpl,
+    { label, timeoutMs, fetchImpl, extractError: errorDetail },
   );
   if (response.status !== 202) {
     throw new Error(`${label} returned HTTP ${response.status}; expected 202.`);
@@ -117,39 +82,38 @@ async function startOperation(path, options, label, fetchImpl, timeoutMs) {
 
 async function waitForOperation(config, path, label, options) {
   const {
-    fetchImpl,
+    fetchImpl = fetch,
     pollIntervalMs = POLL_INTERVAL_MS,
     pollTimeoutMs = POLL_TIMEOUT_MS,
   } = options;
-  const deadline = Date.now() + pollTimeoutMs;
-  while (Date.now() < deadline) {
-    const requestBudget = Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now());
-    const { payload } = await request(
-      `${API_ROOT}${path}`,
-      { method: "GET", headers: authHeaders(config) },
-      `${label} status`,
-      requestBudget,
-      fetchImpl,
-    );
-    const status = value(payload.status);
-    if (SUCCESS_STATUSES.has(status.toLowerCase())) return payload;
-    if (FAILURE_STATUSES.has(status.toLowerCase())) {
-      const detail = errorDetail(payload);
-      throw new Error(`${label} status was ${status}${detail ? `: ${detail}` : ""}`);
-    }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) break;
-    await new Promise((resolve) => setTimeout(resolve, Math.min(pollIntervalMs, remaining)));
-  }
-  throw new Error(`${label} did not complete within ${pollTimeoutMs}ms.`);
-}
-
-function apiOptions(options = {}) {
-  return { ...options, fetchImpl: options.fetchImpl || fetch };
+  return pollUntil({
+    timeoutMs: pollTimeoutMs,
+    intervalMs: pollIntervalMs,
+    label,
+    step: async (remainingBudget) => {
+      const { payload } = await requestStoreJson(
+        `${API_ROOT}${path}`,
+        { method: "GET", headers: authHeaders(config) },
+        {
+          label: `${label} status`,
+          timeoutMs: Math.min(REQUEST_TIMEOUT_MS, remainingBudget),
+          fetchImpl,
+          extractError: errorDetail,
+        },
+      );
+      const status = trimmedValue(payload.status);
+      if (SUCCESS_STATUSES.has(status.toLowerCase())) return payload;
+      if (FAILURE_STATUSES.has(status.toLowerCase())) {
+        const detail = errorDetail(payload);
+        throw new Error(`${label} status was ${status}${detail ? `: ${detail}` : ""}`);
+      }
+      return undefined;
+    },
+  });
 }
 
 export async function uploadMicrosoftEdgeAddonsZip(config, zipPath, options = {}) {
-  const resolvedOptions = apiOptions(options);
+  const fetchImpl = options.fetchImpl || fetch;
   const zip = await readFile(zipPath);
   const basePath = `/v1/products/${encodeURIComponent(config.productId)}/submissions/draft/package`;
   const id = await startOperation(
@@ -164,19 +128,19 @@ export async function uploadMicrosoftEdgeAddonsZip(config, zipPath, options = {}
       body: zip,
     },
     "Microsoft Edge Add-ons package upload",
-    resolvedOptions.fetchImpl,
+    fetchImpl,
     UPLOAD_TIMEOUT_MS,
   );
   return waitForOperation(
     config,
     `${basePath}/operations/${encodeURIComponent(id)}`,
     "Microsoft Edge Add-ons package validation",
-    resolvedOptions,
+    options,
   );
 }
 
 export async function submitMicrosoftEdgeAddonsItem(config, notes, options = {}) {
-  const resolvedOptions = apiOptions(options);
+  const fetchImpl = options.fetchImpl || fetch;
   const basePath = `/v1/products/${encodeURIComponent(config.productId)}/submissions`;
   const id = await startOperation(
     basePath,
@@ -189,13 +153,13 @@ export async function submitMicrosoftEdgeAddonsItem(config, notes, options = {})
       body: JSON.stringify({ notes }),
     },
     "Microsoft Edge Add-ons submission",
-    resolvedOptions.fetchImpl,
+    fetchImpl,
     REQUEST_TIMEOUT_MS,
   );
   return waitForOperation(
     config,
     `${basePath}/operations/${encodeURIComponent(id)}`,
     "Microsoft Edge Add-ons submission",
-    resolvedOptions,
+    options,
   );
 }

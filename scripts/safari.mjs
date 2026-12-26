@@ -3,7 +3,7 @@
 import { copyFile, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
-import { ROOT, readJson, run } from "./script-utils.mjs";
+import { ROOT, readJson, run, validateProjectVersions } from "./script-utils.mjs";
 
 const PROJECT = path.join(ROOT, "safari/JikePolish/JikePolish.xcodeproj");
 const PROJECT_FILE = path.join(PROJECT, "project.pbxproj");
@@ -80,13 +80,18 @@ async function generateIcons() {
   console.log("Browser and Safari icons regenerated from assets/icon-1024.png.");
 }
 
+function assertXcodeSetting(projectFile, pattern, expectedCount, expectedValue, message) {
+  const values = [...projectFile.matchAll(pattern)].map((match) => match[1]);
+  if (values.length !== expectedCount || values.some((value) => value !== expectedValue)) {
+    throw new Error(message);
+  }
+}
+
 async function validate() {
   await validateIcons();
 
   const [
     manifest,
-    packageJson,
-    packageLock,
     appInfo,
     projectFile,
     appDelegate,
@@ -94,9 +99,7 @@ async function validate() {
     mainHtml,
     mainStoryboard,
   ] = await Promise.all([
-    readJson("manifest.json"),
-    readJson("package.json"),
-    readJson("package-lock.json"),
+    validateProjectVersions(),
     readJson("app-store/metadata/app-info/zh-Hans.json"),
     readFile(PROJECT_FILE, "utf8"),
     readFile(path.join(ROOT, "safari/JikePolish/JikePolish/AppDelegate.swift"), "utf8"),
@@ -104,18 +107,6 @@ async function validate() {
     readFile(path.join(ROOT, "safari/JikePolish/JikePolish/Resources/Base.lproj/Main.html"), "utf8"),
     readFile(path.join(ROOT, "safari/JikePolish/JikePolish/Base.lproj/Main.storyboard"), "utf8"),
   ]);
-
-  const versions = new Map([
-    ["manifest.json", manifest.version],
-    ["package.json", packageJson.version],
-    ["package-lock.json", packageLock.version],
-    ["package-lock.json packages['']", packageLock.packages?.[""]?.version],
-  ]);
-  for (const [source, version] of versions) {
-    if (version !== manifest.version) {
-      throw new Error(`Version mismatch: ${source}=${version}, manifest.json=${manifest.version}.`);
-    }
-  }
 
   const containerSettings = [...projectFile.matchAll(/buildSettings = \{([\s\S]*?)\n\s*\};/g)]
     .map((match) => match[1])
@@ -127,25 +118,31 @@ async function validate() {
     throw new Error("Safari container Debug and Release must enable App Sandbox and outgoing connections for WKWebView.");
   }
 
-  const xcodeVersions = [...projectFile.matchAll(/MARKETING_VERSION = ([^;]+);/g)].map((match) => match[1]);
-  if (xcodeVersions.length !== 4 || xcodeVersions.some((version) => version !== manifest.version)) {
-    throw new Error(`Safari MARKETING_VERSION must be ${manifest.version} in all four target configurations.`);
-  }
-
-  const xcodeBuildNumbers = [...projectFile.matchAll(/CURRENT_PROJECT_VERSION = ([^;]+);/g)].map((match) => match[1]);
-  if (xcodeBuildNumbers.length !== 4 || xcodeBuildNumbers.some((number) => number !== SAFARI_BUILD_NUMBER)) {
-    throw new Error(`Safari CURRENT_PROJECT_VERSION must be ${SAFARI_BUILD_NUMBER} in all four target configurations.`);
-  }
+  assertXcodeSetting(
+    projectFile,
+    /MARKETING_VERSION = ([^;]+);/g,
+    4,
+    manifest.version,
+    `Safari MARKETING_VERSION must be ${manifest.version} in all four target configurations.`,
+  );
+  assertXcodeSetting(
+    projectFile,
+    /CURRENT_PROJECT_VERSION = ([^;]+);/g,
+    4,
+    SAFARI_BUILD_NUMBER,
+    `Safari CURRENT_PROJECT_VERSION must be ${SAFARI_BUILD_NUMBER} in all four target configurations.`,
+  );
 
   if (manifest.name !== APP_DISPLAY_NAME || appInfo.name !== APP_DISPLAY_NAME) {
     throw new Error(`Browser and App Store names must both be ${APP_DISPLAY_NAME}.`);
   }
-  const xcodeDisplayNames = [...projectFile.matchAll(/INFOPLIST_KEY_CFBundleDisplayName = "([^"]+)";/g)].map(
-    (match) => match[1],
+  assertXcodeSetting(
+    projectFile,
+    /INFOPLIST_KEY_CFBundleDisplayName = "([^"]+)";/g,
+    4,
+    APP_DISPLAY_NAME,
+    `Safari CFBundleDisplayName must be ${APP_DISPLAY_NAME} in all four target configurations.`,
   );
-  if (xcodeDisplayNames.length !== 4 || xcodeDisplayNames.some((name) => name !== APP_DISPLAY_NAME)) {
-    throw new Error(`Safari CFBundleDisplayName must be ${APP_DISPLAY_NAME} in all four target configurations.`);
-  }
   if ((projectFile.match(/PRODUCT_NAME = "阅赏";/g) ?? []).length !== 2) {
     throw new Error("Safari container product name must be 阅赏 in both configurations.");
   }

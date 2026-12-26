@@ -11,11 +11,12 @@ import path from "node:path";
 
 import {
   ROOT,
-  copyProjectFile,
   assertNonEmptyFile,
-  normalizeArchiveFiles,
-  readJson,
+  copyProjectFile,
+  createDemoFileMap,
+  createDeterministicZip,
   run,
+  validateProjectVersions,
 } from "./script-utils.mjs";
 
 const EXTENSION_FILES = [
@@ -27,14 +28,7 @@ const EXTENSION_FILES = [
 const EDGE_LOCALE = "zh_CN";
 const EDGE_LOCALE_FILE = `_locales/${EDGE_LOCALE}/messages.json`;
 const ACTION_TITLE = "打开阅赏离线功能演示";
-const DEMO_FILES = new Map([
-  ["edge/demo/launcher.html", "edge-demo/launcher.html"],
-  ["edge/demo/launcher.css", "edge-demo/launcher.css"],
-  ["edge/demo/index.html", "edge-demo/index.html"],
-  ["edge/demo/platform.css", "edge-demo/platform.css"],
-  ["safari/JikePolish/JikePolish/Resources/Style.css", "edge-demo/style.css"],
-  ["safari/JikePolish/JikePolish/Resources/Script.js", "edge-demo/script.js"],
-]);
+const DEMO_FILES = createDemoFileMap("edge-demo");
 const PACKAGE_FILES = [
   "manifest.json",
   ...EXTENSION_FILES,
@@ -43,13 +37,7 @@ const PACKAGE_FILES = [
 ];
 
 async function packageEdge() {
-  const [manifest, packageJson] = await Promise.all([
-    readJson("manifest.json"),
-    readJson("package.json"),
-  ]);
-  if (manifest.version !== packageJson.version) {
-    throw new Error(`Version mismatch: manifest.json=${manifest.version}, package.json=${packageJson.version}.`);
-  }
+  const manifest = await validateProjectVersions();
 
   run("npm", ["run", "lint"]);
   run("npm", ["run", "build"]);
@@ -89,19 +77,7 @@ async function packageEdge() {
         copyProjectFile(stage, source, destination)
       )),
     ]);
-    await normalizeArchiveFiles(stage, PACKAGE_FILES);
-
-    await rm(output, { force: true });
-    run(
-      "zip",
-      [
-        "-X",
-        "-q",
-        output,
-        ...PACKAGE_FILES,
-      ],
-      { cwd: stage, env: { ...process.env, TZ: "UTC" } },
-    );
+    await createDeterministicZip(stage, output, PACKAGE_FILES);
 
     const outputSize = await assertNonEmptyFile(output, "Edge package");
     console.log(`Edge release package: ${path.basename(output)} (${outputSize} bytes)`);

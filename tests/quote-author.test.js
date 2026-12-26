@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import { build } from "esbuild";
 
-const source = await readFile(new URL("../src/content/quote-author.js", import.meta.url), "utf8");
+const { outputFiles } = await build({
+  entryPoints: [new URL("../src/content/quote-author.js", import.meta.url).pathname],
+  bundle: true,
+  write: false,
+  format: "iife",
+  globalName: "quoteAuthor",
+});
 
 function fixture(rects = [{ left: 100, right: 180, top: 50, bottom: 74 }]) {
   const avatar = { href: "/u/reposter" };
@@ -21,11 +27,11 @@ function fixture(rects = [{ left: 100, right: 180, top: 50, bottom: 74 }]) {
       }),
     },
   });
-  vm.runInContext(source.replaceAll("export ", ""), context);
+  vm.runInContext(outputFiles[0].text, context);
   return {
     avatar, name, content,
-    hover: (clientX, clientY) => context.getQuoteAuthorLink(element, { clientX, clientY }),
-    hoverAvatar: () => context.getQuoteAuthorLink(avatarElement),
+    hover: (clientX, clientY) => context.quoteAuthor.getQuoteAuthorLink(element, { clientX, clientY }),
+    hoverAvatar: () => context.quoteAuthor.getQuoteAuthorLink(avatarElement),
   };
 }
 

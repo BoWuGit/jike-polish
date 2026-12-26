@@ -1,25 +1,14 @@
+import { focusWithoutScroll } from "../shared/dom.js";
 import { MAIN_SCROLL_VIEWPORT_SELECTOR, WINDOW_SCROLL_BRIDGE_ID } from "./constants.js";
 import { getOpenLightbox } from "./lightbox.js";
 import { installTimelineReturn } from "./timeline.js";
 
-const POST_LOCATION_SELECTOR = "._locationContainer_1mslw_69";
-const KEYBOARD_SCROLL_KEYS = new Set([
-  "ArrowDown",
-  "ArrowUp",
-  "PageDown",
-  "PageUp",
-  " ",
-  "Spacebar",
-  "Home",
-  "End",
-]);
 const KEYBOARD_SCROLL_LINE_PX = 48;
 const KEYBOARD_SCROLL_PAGE_RATIO = 0.9;
 const SCROLL_SYNC_EPSILON = 1;
 
 let scrollBridgeObserver = null;
 let scrollBridgeRaf = 0;
-let postLocationTooltipRaf = 0;
 let scrollBridgeNeedsFocus = false;
 let bridgedMainScroller = null;
 let keyboardScrollTarget = null;
@@ -139,6 +128,17 @@ export function findScrollableContainer(startNode = document.body) {
   return getMainScrollViewport() || getDocumentScroller();
 }
 
+export function forwardWheelToScrollContainer(event, startNode) {
+  const scroller = findScrollableContainer(startNode);
+  if (!scroller) return;
+  event.preventDefault();
+  scroller.scrollBy({
+    top: event.deltaY,
+    left: event.deltaX,
+    behavior: "auto",
+  });
+}
+
 function isDocumentRootFocus(element) {
   return !element || element === document.body || element === document.documentElement;
 }
@@ -149,14 +149,6 @@ function isEditableKeyboardTarget(element) {
   return !!element.closest(
     "input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='textbox']",
   );
-}
-
-function focusKeyboardScrollTarget(scroller) {
-  try {
-    scroller.focus({ preventScroll: true });
-  } catch {
-    scroller.focus();
-  }
 }
 
 function shouldFocusKeyboardScrollTarget(scroller) {
@@ -175,7 +167,7 @@ export function syncKeyboardScrollTarget({ focus = false } = {}) {
 
   scroller.classList.add("jp-keyboard-scroll-target");
   if (!scroller.hasAttribute("tabindex")) scroller.setAttribute("tabindex", "-1");
-  if (focus && shouldFocusKeyboardScrollTarget(scroller)) focusKeyboardScrollTarget(scroller);
+  if (focus && shouldFocusKeyboardScrollTarget(scroller)) focusWithoutScroll(scroller);
   return scroller;
 }
 
@@ -192,82 +184,40 @@ function scheduleScrollBridgeSync(focus = false) {
   });
 }
 
-function shouldHandleKeyboardScroll(event, scroller) {
+function keyboardScrollAction(scroller, event) {
+  const pageStep = Math.max(1, Math.floor(scroller.clientHeight * KEYBOARD_SCROLL_PAGE_RATIO));
+  switch (event.key) {
+    case "ArrowDown": return { method: "scrollBy", top: KEYBOARD_SCROLL_LINE_PX };
+    case "ArrowUp": return { method: "scrollBy", top: -KEYBOARD_SCROLL_LINE_PX };
+    case "PageDown": return { method: "scrollBy", top: pageStep };
+    case "PageUp": return { method: "scrollBy", top: -pageStep };
+    case " ":
+    case "Spacebar": return { method: "scrollBy", top: event.shiftKey ? -pageStep : pageStep };
+    case "Home": return { method: "scrollTo", top: 0 };
+    case "End": return { method: "scrollTo", top: scroller.scrollHeight };
+    default: return null;
+  }
+}
+
+function handleKeyboardScroll(event) {
   if (
     event.defaultPrevented
     || event.metaKey
     || event.ctrlKey
     || event.altKey
     || getOpenLightbox()
-    || !scroller
-  ) return false;
+  ) return;
 
   const active = document.activeElement;
-  if (isEditableKeyboardTarget(active)) return false;
-  return isDocumentRootFocus(active) || active === scroller;
-}
-
-function scrollMainViewportFromKey(scroller, event) {
-  const pageStep = Math.max(1, Math.floor(scroller.clientHeight * KEYBOARD_SCROLL_PAGE_RATIO));
-  const scrollOptions = { behavior: "auto" };
-  switch (event.key) {
-    case "ArrowDown":
-      scroller.scrollBy({ ...scrollOptions, top: KEYBOARD_SCROLL_LINE_PX });
-      return true;
-    case "ArrowUp":
-      scroller.scrollBy({ ...scrollOptions, top: -KEYBOARD_SCROLL_LINE_PX });
-      return true;
-    case "PageDown":
-      scroller.scrollBy({ ...scrollOptions, top: pageStep });
-      return true;
-    case "PageUp":
-      scroller.scrollBy({ ...scrollOptions, top: -pageStep });
-      return true;
-    case " ":
-    case "Spacebar":
-      scroller.scrollBy({ ...scrollOptions, top: event.shiftKey ? -pageStep : pageStep });
-      return true;
-    case "Home":
-      scroller.scrollTo({ ...scrollOptions, top: 0 });
-      return true;
-    case "End":
-      scroller.scrollTo({ ...scrollOptions, top: scroller.scrollHeight });
-      return true;
-    default:
-      return false;
-  }
-}
-
-function handleKeyboardScroll(event) {
-  if (!KEYBOARD_SCROLL_KEYS.has(event.key)) return;
+  if (isEditableKeyboardTarget(active)) return;
   const scroller = syncKeyboardScrollTarget();
-  if (!shouldHandleKeyboardScroll(event, scroller)) return;
-  if (!scrollMainViewportFromKey(scroller, event)) return;
+  if (!scroller || !(isDocumentRootFocus(active) || active === scroller)) return;
 
+  const action = keyboardScrollAction(scroller, event);
+  if (!action) return;
+  scroller[action.method]({ top: action.top, behavior: "auto" });
   event.preventDefault();
-  if (document.activeElement !== scroller) focusKeyboardScrollTarget(scroller);
-}
-
-function syncPostLocationTooltip(element) {
-  if (!(element instanceof Element)) return;
-  const location = element.closest(POST_LOCATION_SELECTOR);
-  if (!(location instanceof HTMLElement)) return;
-  const label = location.querySelector(":scope > span");
-  if (!(label instanceof HTMLElement)) return;
-
-  if (label.scrollWidth > label.clientWidth + 1) {
-    location.title = label.textContent?.trim() || "";
-  } else {
-    location.removeAttribute("title");
-  }
-}
-
-function schedulePostLocationTooltipSync() {
-  if (postLocationTooltipRaf) return;
-  postLocationTooltipRaf = requestAnimationFrame(() => {
-    postLocationTooltipRaf = 0;
-    document.querySelectorAll(POST_LOCATION_SELECTOR).forEach(syncPostLocationTooltip);
-  });
+  if (document.activeElement !== scroller) focusWithoutScroll(scroller);
 }
 
 function forwardNativeHoverCardWheel(event) {
@@ -276,35 +226,23 @@ function forwardNativeHoverCardWheel(event) {
   const nativeCard = target.closest(
     ".mantine-HoverCard-dropdown, [class*='mantine-HoverCard-dropdown']",
   );
-  if (!nativeCard) return;
-
-  const scroller = findScrollableContainer(nativeCard);
-  if (!scroller) return;
-  event.preventDefault();
-  scroller.scrollBy({
-    top: event.deltaY,
-    left: event.deltaX,
-    behavior: "auto",
-  });
+  if (nativeCard) forwardWheelToScrollContainer(event, nativeCard);
 }
 
 export function installScrollEnhancements() {
   syncKeyboardScrollTarget({ focus: true });
   syncWindowScrollBridge();
   scheduleScrollBridgeSync(true);
-  schedulePostLocationTooltipSync();
 
   window.addEventListener("scroll", handleWindowBridgeScroll, { passive: true });
   document.addEventListener("keydown", handleKeyboardScroll, { capture: true });
   document.addEventListener("wheel", forwardNativeHoverCardWheel, { passive: false, capture: true });
-  document.body.addEventListener("mouseover", (event) => syncPostLocationTooltip(event.target));
 
   if (scrollBridgeObserver) return;
   const checkTimelineRoute = installTimelineReturn();
   scrollBridgeObserver = new MutationObserver(() => {
     checkTimelineRoute();
     scheduleScrollBridgeSync();
-    schedulePostLocationTooltipSync();
   });
   scrollBridgeObserver.observe(document.body, { childList: true, subtree: true });
 }

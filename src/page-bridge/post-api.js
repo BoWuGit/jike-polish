@@ -26,7 +26,7 @@ export function fetchPostDetail(data) {
     requestJike(`${endpoint}?id=${encodeURIComponent(data.id)}`, {
       allowAnonymous: true,
     })
-      .then((response) => response.ok ? response.json() : null)
+      .then((response) => response?.ok ? response.json() : null)
       .then((payload) => payload?.data || null)
       .catch(() => null)
   ));
@@ -54,7 +54,7 @@ export function fetchVideoUrl(source) {
       headers: { "Content-Type": "application/json" },
       body: "{}",
     })
-      .then((response) => response.ok ? response.json() : null)
+      .then((response) => response?.ok ? response.json() : null)
       .then((payload) => safeHttpUrl(payload?.url))
       .catch(() => "");
   });

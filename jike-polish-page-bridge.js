@@ -13,6 +13,23 @@
       return "";
     }
   }
+  function jikeProfileUrl(username) {
+    const id = stringValue(username);
+    return id ? `https://web.okjike.com/u/${encodeURIComponent(id)}` : "";
+  }
+  function readStorage(key) {
+    try {
+      return globalThis.localStorage?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function writeStorage(key, value) {
+    try {
+      globalThis.localStorage?.setItem(key, value);
+    } catch {
+    }
+  }
 
   // src/page-bridge/gift-card.js
   function getGiftTarget(card) {
@@ -49,8 +66,13 @@
     else window.location.assign(path);
   }
 
+  // src/shared/jike-selectors.js
+  var QUOTE_CARD_SELECTOR = "._root_1kp3y_1";
+  var QUOTE_MAIN_SELECTOR = "._main_1kp3y_9";
+  var QUOTE_CONTENT_SELECTOR = "._content_1kp3y_20";
+
   // src/shared/debug.js
-  var DEBUG = localStorage.getItem("JIKE_POLISH_DEBUG") === "1";
+  var DEBUG = readStorage("JIKE_POLISH_DEBUG") === "1";
   function log(...args) {
     if (DEBUG) console.log("[jike-polish]", ...args);
   }
@@ -61,13 +83,13 @@
   var AUTH_REFRESH_PATH = "/app_auth_tokens.refresh";
   var authRefreshTask = null;
   function accessToken() {
-    return localStorage.getItem("JK_ACCESS_TOKEN");
+    return readStorage("JK_ACCESS_TOKEN");
   }
   function refreshToken() {
-    return localStorage.getItem("JK_REFRESH_TOKEN");
+    return readStorage("JK_REFRESH_TOKEN");
   }
   function deviceId() {
-    return localStorage.getItem("JK_DEVICE_ID");
+    return readStorage("JK_DEVICE_ID");
   }
   function jikeApiHeaders(token, extraHeaders = {}) {
     const headers = { ...extraHeaders, platform: "web" };
@@ -95,8 +117,8 @@
         const nextAccessToken = stringValue(payload?.["x-jike-access-token"]);
         const nextRefreshToken = stringValue(payload?.["x-jike-refresh-token"]);
         if (!nextAccessToken || refreshToken() !== currentRefreshToken) return null;
-        localStorage.setItem("JK_ACCESS_TOKEN", nextAccessToken);
-        if (nextRefreshToken) localStorage.setItem("JK_REFRESH_TOKEN", nextRefreshToken);
+        writeStorage("JK_ACCESS_TOKEN", nextAccessToken);
+        if (nextRefreshToken) writeStorage("JK_REFRESH_TOKEN", nextRefreshToken);
         return nextAccessToken;
       } catch (error) {
         log("refresh err", error);
@@ -154,7 +176,7 @@
     const cacheKey = `${data.type}:${data.id}`;
     return memoizeTruthyRequest(detailRequests, cacheKey, () => requestJike(`${endpoint}?id=${encodeURIComponent(data.id)}`, {
       allowAnonymous: true
-    }).then((response) => response.ok ? response.json() : null).then((payload) => payload?.data || null).catch(() => null));
+    }).then((response) => response?.ok ? response.json() : null).then((payload) => payload?.data || null).catch(() => null));
   }
   function embeddedVideoUrl(video) {
     const sources = Array.isArray(video?.source) ? video.source : [];
@@ -175,8 +197,45 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}"
-      }).then((response) => response.ok ? response.json() : null).then((payload) => safeHttpUrl(payload?.url)).catch(() => "");
+      }).then((response) => response?.ok ? response.json() : null).then((payload) => safeHttpUrl(payload?.url)).catch(() => "");
     });
+  }
+
+  // src/shared/dom.js
+  function focusWithoutScroll(element) {
+    try {
+      element.focus({ preventScroll: true });
+    } catch {
+      element.focus();
+    }
+  }
+  function createSvgIconButton({ id, className, label, pathData, strokeLinejoin }) {
+    const button = document.createElement("button");
+    button.type = "button";
+    if (id) button.id = id;
+    if (className) button.className = className;
+    if (label) {
+      button.title = label;
+      button.setAttribute("aria-label", label);
+    }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", pathData);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.8");
+    path.setAttribute("stroke-linecap", "round");
+    if (strokeLinejoin) path.setAttribute("stroke-linejoin", strokeLinejoin);
+    svg.appendChild(path);
+    button.appendChild(svg);
+    return button;
+  }
+  function stopEventPropagation(element, eventNames = ["click", "pointerdown", "keydown"]) {
+    for (const eventName of eventNames) {
+      element.addEventListener(eventName, (event) => event.stopPropagation());
+    }
   }
 
   // src/shared/link-presentation.js
@@ -260,20 +319,19 @@
     }
     return null;
   }
-  function getMediaSource(data) {
-    if (getPictures(data).length) return data;
-    if (getPictures(data?.target).length) return data.target;
+  function resolveSource(data, hasAttachment) {
+    if (hasAttachment(data)) return data;
+    if (hasAttachment(data?.target)) return data.target;
     return null;
+  }
+  function getMediaSource(data) {
+    return resolveSource(data, (item) => getPictures(item).length > 0);
   }
   function getVideoSource(data) {
-    if (data?.video) return data;
-    if (data?.target?.video) return data.target;
-    return null;
+    return resolveSource(data, (item) => !!item?.video);
   }
   function getLinkSource(data) {
-    if (getLinkInfo(data)) return data;
-    if (getLinkInfo(data?.target)) return data.target;
-    return null;
+    return resolveSource(data, (item) => !!getLinkInfo(item));
   }
   function shouldFetchLinkImage(source) {
     const linkInfo = getLinkInfo(source);
@@ -294,24 +352,12 @@
   var LIGHTBOX_PORTAL_SELECTOR = `.${LIGHTBOX_CLASS}`;
   var lightboxState = null;
   function createLightboxButton(className, label, pathData) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `yarl__button ${className}`;
-    button.setAttribute("aria-label", label);
-    button.title = label;
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", pathData);
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "1.8");
-    path.setAttribute("stroke-linecap", "round");
-    path.setAttribute("stroke-linejoin", "round");
-    svg.appendChild(path);
-    button.appendChild(svg);
-    return button;
+    return createSvgIconButton({
+      className: `yarl__button ${className}`,
+      label,
+      pathData,
+      strokeLinejoin: "round"
+    });
   }
   function createNavigationButton(className, label, pathData, delta) {
     const button = createLightboxButton(className, label, pathData);
@@ -329,11 +375,7 @@
     document.removeEventListener("keydown", handleLightboxKeydown);
     lightboxState = null;
     if (!opener?.isConnected) return;
-    try {
-      opener.focus({ preventScroll: true });
-    } catch {
-      opener.focus();
-    }
+    focusWithoutScroll(opener);
   }
   function renderLightboxSlide() {
     if (!lightboxState) return;
@@ -455,11 +497,10 @@
     };
     document.addEventListener("keydown", handleLightboxKeydown);
     renderLightboxSlide();
-    closeButton.focus({ preventScroll: true });
+    focusWithoutScroll(closeButton);
   }
 
   // src/page-bridge/quote-attachments.js
-  var QUOTE_MAIN_SELECTOR = "._main_1kp3y_9";
   var MEDIA_CLASS = "jp-repost-media";
   var MEDIA_ITEM_CLASS = "jp-repost-media-item";
   var MEDIA_IMAGE_CLASS = "jp-repost-media-img";
@@ -512,7 +553,7 @@
     }
     if (!attachments.length) return;
     const main = card.querySelector(QUOTE_MAIN_SELECTOR);
-    const content = card.querySelector("._content_1kp3y_20");
+    const content = card.querySelector(QUOTE_CONTENT_SELECTOR);
     if (!(main instanceof HTMLElement) || !(content instanceof HTMLElement)) return;
     const mainBottom = main.getBoundingClientRect().bottom;
     const contentBottom = actualContentBottom(content);
@@ -539,11 +580,6 @@
     media.style.setProperty("--jp-repost-media-width", `${Math.round(displayWidth)}px`);
     media.style.setProperty("--jp-repost-media-aspect-ratio", `${width} / ${height}`);
   }
-  function stopAttachmentEventPropagation(element) {
-    for (const eventName of ["click", "pointerdown", "keydown"]) {
-      element.addEventListener(eventName, (event) => event.stopPropagation());
-    }
-  }
   function createLinkCard(linkInfo) {
     const presentation = linkPresentation(linkInfo);
     const href = safeHttpUrl(linkInfo?.linkUrl);
@@ -555,7 +591,7 @@
       card.target = "_blank";
       card.rel = "noopener noreferrer";
     }
-    stopAttachmentEventPropagation(card);
+    stopEventPropagation(card);
     const imageUrl = safeHttpUrl(linkImageUrl(linkInfo));
     if (imageUrl) {
       const image = document.createElement("img");
@@ -671,7 +707,7 @@
       video2.preload = "metadata";
       video2.src = url;
       video2.setAttribute("aria-label", "\u8F6C\u53D1\u539F\u5E16\u89C6\u9891");
-      stopAttachmentEventPropagation(video2);
+      stopEventPropagation(video2);
       return video2;
     } : null);
     if (video) {
@@ -686,17 +722,14 @@
     const name = stringValue(user?.screenName) || "\u672A\u77E5\u4F5C\u8005";
     const avatar = safeHttpUrl(user?.avatarImage?.thumbnailUrl || user?.profileImageUrl);
     const content = stringValue(source?.content);
-    const username = stringValue(user?.username);
-    const profileHref = username ? `https://web.okjike.com/u/${encodeURIComponent(username)}` : "";
+    const profileHref = jikeProfileUrl(user?.username);
     const path = source?.type === "REPOST" ? "repost" : "post";
     const href = source && profileHref ? `${profileHref}/${path}/${encodeURIComponent(source.id)}` : "";
     const key = source && JSON.stringify([source.type, source.id]);
     const section = syncAttachment(card, "jp-repost-source", key, source ? () => {
       const section2 = document.createElement("section");
       section2.className = "jp-repost-source";
-      for (const eventName of ["click", "pointerdown", "keydown"]) {
-        section2.addEventListener(eventName, (event) => event.stopPropagation());
-      }
+      stopEventPropagation(section2);
       return section2;
     } : null);
     if (!section) return null;
@@ -746,7 +779,7 @@
   }
 
   // src/page-bridge/quote-card.js
-  var QUOTE_CARD_SELECTOR = "._root_1kp3y_1";
+  var QUOTE_CARD_SELECTOR2 = QUOTE_CARD_SELECTOR;
   var cardSyncs = /* @__PURE__ */ new WeakMap();
   async function syncQuoteCard(card) {
     if (!(card instanceof HTMLElement)) return;
@@ -775,28 +808,17 @@
       if (linkImageUrl(getLinkInfo(detailedLinkSource))) linkSource = detailedLinkSource;
     }
     const sourceCard = renderQuoteSource(card, isPostLike(target) ? target : null);
-    const belongsToTarget = (source) => sourceCard && source && source.type === target.type && source.id === target.id;
-    renderLink(card, belongsToTarget(linkSource) ? null : linkSource);
-    renderMedia(card, belongsToTarget(mediaSource) ? null : mediaSource);
-    if (sourceCard) {
-      renderLink(sourceCard, belongsToTarget(linkSource) ? linkSource : null);
-      renderMedia(sourceCard, belongsToTarget(mediaSource) ? mediaSource : null);
-    }
+    const renderForOwner = (source, render) => {
+      const onTarget = !!(sourceCard && source && source.type === target.type && source.id === target.id);
+      render(card, onTarget ? null : source);
+      if (sourceCard) render(sourceCard, onTarget ? source : null);
+    };
+    renderForOwner(linkSource, renderLink);
+    renderForOwner(mediaSource, renderMedia);
     syncAttachmentGapOffset(card);
     const videoUrl = await videoUrlTask;
     if (!isCurrent()) return;
-    renderVideo(
-      card,
-      belongsToTarget(videoSource) ? null : videoSource,
-      belongsToTarget(videoSource) ? "" : videoUrl
-    );
-    if (sourceCard) {
-      renderVideo(
-        sourceCard,
-        belongsToTarget(videoSource) ? videoSource : null,
-        belongsToTarget(videoSource) ? videoUrl : ""
-      );
-    }
+    renderForOwner(videoSource, (container, source) => renderVideo(container, source, source ? videoUrl : ""));
     syncAttachmentGapOffset(card);
   }
 
@@ -835,7 +857,7 @@
       for (const card of document.querySelectorAll(NATIVE_LINK_CARD_SELECTOR)) {
         syncNativeLinkCard(card);
       }
-      for (const card of document.querySelectorAll(QUOTE_CARD_SELECTOR)) {
+      for (const card of document.querySelectorAll(QUOTE_CARD_SELECTOR2)) {
         void syncQuoteCard(card);
       }
     }

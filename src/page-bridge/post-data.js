@@ -87,22 +87,22 @@ export function getNativeLinkInfo(card) {
   return null;
 }
 
-export function getMediaSource(data) {
-  if (getPictures(data).length) return data;
-  if (getPictures(data?.target).length) return data.target;
+function resolveSource(data, hasAttachment) {
+  if (hasAttachment(data)) return data;
+  if (hasAttachment(data?.target)) return data.target;
   return null;
+}
+
+export function getMediaSource(data) {
+  return resolveSource(data, (item) => getPictures(item).length > 0);
 }
 
 export function getVideoSource(data) {
-  if (data?.video) return data;
-  if (data?.target?.video) return data.target;
-  return null;
+  return resolveSource(data, (item) => !!item?.video);
 }
 
 export function getLinkSource(data) {
-  if (getLinkInfo(data)) return data;
-  if (getLinkInfo(data?.target)) return data.target;
-  return null;
+  return resolveSource(data, (item) => !!getLinkInfo(item));
 }
 
 export function shouldFetchLinkImage(source) {

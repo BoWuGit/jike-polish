@@ -1,3 +1,4 @@
+import { createSvgIconButton, focusWithoutScroll } from "../shared/dom.js";
 import { safeHttpUrl } from "../shared/values.js";
 import { fullPictureUrl } from "./post-data.js";
 
@@ -7,25 +8,12 @@ const LIGHTBOX_PORTAL_SELECTOR = `.${LIGHTBOX_CLASS}`;
 let lightboxState = null;
 
 function createLightboxButton(className, label, pathData) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = `yarl__button ${className}`;
-  button.setAttribute("aria-label", label);
-  button.title = label;
-
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", pathData);
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.8");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  svg.appendChild(path);
-  button.appendChild(svg);
-  return button;
+  return createSvgIconButton({
+    className: `yarl__button ${className}`,
+    label,
+    pathData,
+    strokeLinejoin: "round",
+  });
 }
 
 function createNavigationButton(className, label, pathData, delta) {
@@ -46,11 +34,7 @@ function closeLightbox() {
   lightboxState = null;
   if (!opener?.isConnected) return;
 
-  try {
-    opener.focus({ preventScroll: true });
-  } catch {
-    opener.focus();
-  }
+  focusWithoutScroll(opener);
 }
 
 function renderLightboxSlide() {
@@ -186,5 +170,5 @@ export function openLightbox(pictures, index) {
   };
   document.addEventListener("keydown", handleLightboxKeydown);
   renderLightboxSlide();
-  closeButton.focus({ preventScroll: true });
+  focusWithoutScroll(closeButton);
 }

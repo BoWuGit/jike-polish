@@ -1,3 +1,6 @@
+import { createSvgIconButton } from "../shared/dom.js";
+import { clamp } from "../shared/values.js";
+
 const LIGHTBOX_ZOOM_OUT_BUTTON_ID = "jike-polish-lightbox-zoom-out";
 const LIGHTBOX_ZOOM_IN_BUTTON_ID = "jike-polish-lightbox-zoom-in";
 const LIGHTBOX_MIN_SCALE = 1;
@@ -8,15 +11,10 @@ let lightboxRaf = 0;
 
 const lightboxZoom = {
   image: null,
-  scale: 1,
+  scale: LIGHTBOX_MIN_SCALE,
   x: 0,
   y: 0,
-  dragging: false,
-  pointerId: null,
-  startX: 0,
-  startY: 0,
-  originX: 0,
-  originY: 0,
+  drag: null,
 };
 
 export function getOpenLightbox() {
@@ -29,10 +27,6 @@ function getActiveLightboxImage() {
   return lightbox.querySelector(".yarl__slide_current .yarl__slide_image")
     || lightbox.querySelector('.yarl__slide[aria-hidden="false"] .yarl__slide_image')
     || lightbox.querySelector(".yarl__slide_image");
-}
-
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value));
 }
 
 function clampLightboxOffset(image, x, y, scale = lightboxZoom.scale) {
@@ -49,13 +43,9 @@ function updateLightboxZoomButtons() {
   const zoomInButton = document.getElementById(LIGHTBOX_ZOOM_IN_BUTTON_ID);
   if (zoomOutButton instanceof HTMLButtonElement) {
     zoomOutButton.disabled = lightboxZoom.scale <= LIGHTBOX_MIN_SCALE;
-    zoomOutButton.setAttribute("title", "缩小图片");
-    zoomOutButton.setAttribute("aria-label", "缩小图片");
   }
   if (zoomInButton instanceof HTMLButtonElement) {
     zoomInButton.disabled = lightboxZoom.scale >= LIGHTBOX_MAX_SCALE;
-    zoomInButton.setAttribute("title", "放大图片");
-    zoomInButton.setAttribute("aria-label", "放大图片");
   }
 }
 
@@ -70,14 +60,14 @@ function applyLightboxTransform() {
   lightboxZoom.x = x;
   lightboxZoom.y = y;
   image.style.transformOrigin = "center center";
-  image.style.transition = lightboxZoom.dragging ? "none" : "transform 140ms ease";
+  image.style.transition = lightboxZoom.drag ? "none" : "transform 140ms ease";
   image.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${lightboxZoom.scale})`;
   let cursor = "zoom-in";
   if (lightboxZoom.scale > LIGHTBOX_MIN_SCALE) {
-    cursor = lightboxZoom.dragging ? "grabbing" : "grab";
+    cursor = lightboxZoom.drag ? "grabbing" : "grab";
   }
   image.style.cursor = cursor;
-  image.classList.toggle("jp-lightbox-zoomed", lightboxZoom.scale > 1);
+  image.classList.toggle("jp-lightbox-zoomed", lightboxZoom.scale > LIGHTBOX_MIN_SCALE);
   updateLightboxZoomButtons();
 }
 
@@ -89,11 +79,10 @@ function resetLightboxZoom() {
     lightboxZoom.image.style.cursor = "";
     lightboxZoom.image.classList.remove("jp-lightbox-zoomed", "jp-lightbox-dragging");
   }
-  lightboxZoom.scale = 1;
+  lightboxZoom.scale = LIGHTBOX_MIN_SCALE;
   lightboxZoom.x = 0;
   lightboxZoom.y = 0;
-  lightboxZoom.dragging = false;
-  lightboxZoom.pointerId = null;
+  lightboxZoom.drag = null;
   lightboxZoom.image = null;
   updateLightboxZoomButtons();
 }
@@ -117,43 +106,41 @@ function setLightboxScale(nextScale) {
   if (!image) return;
 
   const scale = clamp(nextScale, LIGHTBOX_MIN_SCALE, LIGHTBOX_MAX_SCALE);
+  lightboxZoom.scale = scale;
   if (scale === LIGHTBOX_MIN_SCALE) {
-    lightboxZoom.scale = LIGHTBOX_MIN_SCALE;
     lightboxZoom.x = 0;
     lightboxZoom.y = 0;
-  } else {
-    lightboxZoom.scale = scale;
-    const nextOffset = clampLightboxOffset(image, lightboxZoom.x, lightboxZoom.y, scale);
-    lightboxZoom.x = nextOffset.x;
-    lightboxZoom.y = nextOffset.y;
   }
   applyLightboxTransform();
 }
 
 function zoomLightboxIn() {
-  const nextScale = lightboxZoom.scale > LIGHTBOX_MIN_SCALE
-    ? lightboxZoom.scale + LIGHTBOX_SCALE_STEP
-    : 2;
-  setLightboxScale(nextScale);
+  setLightboxScale(
+    lightboxZoom.scale > LIGHTBOX_MIN_SCALE ? lightboxZoom.scale + LIGHTBOX_SCALE_STEP : 2,
+  );
 }
 
 function zoomLightboxOut() {
-  const nextScale = lightboxZoom.scale > LIGHTBOX_MIN_SCALE
-    ? lightboxZoom.scale - LIGHTBOX_SCALE_STEP
-    : LIGHTBOX_MIN_SCALE;
-  setLightboxScale(nextScale);
+  setLightboxScale(
+    lightboxZoom.scale > LIGHTBOX_MIN_SCALE
+      ? lightboxZoom.scale - LIGHTBOX_SCALE_STEP
+      : LIGHTBOX_MIN_SCALE,
+  );
 }
 
 function onLightboxPointerDown(event) {
   const image = syncActiveLightboxImage();
-  if (!image || event.currentTarget !== image || lightboxZoom.scale <= 1 || event.button !== 0) return;
+  if (!image || event.currentTarget !== image || lightboxZoom.scale <= LIGHTBOX_MIN_SCALE || event.button !== 0) {
+    return;
+  }
 
-  lightboxZoom.dragging = true;
-  lightboxZoom.pointerId = event.pointerId;
-  lightboxZoom.startX = event.clientX;
-  lightboxZoom.startY = event.clientY;
-  lightboxZoom.originX = lightboxZoom.x;
-  lightboxZoom.originY = lightboxZoom.y;
+  lightboxZoom.drag = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    originX: lightboxZoom.x,
+    originY: lightboxZoom.y,
+  };
   image.classList.add("jp-lightbox-dragging");
   image.setPointerCapture?.(event.pointerId);
   applyLightboxTransform();
@@ -162,22 +149,16 @@ function onLightboxPointerDown(event) {
 
 function onLightboxPointerMove(event) {
   const image = lightboxZoom.image;
+  const drag = lightboxZoom.drag;
   if (
     !(image instanceof HTMLElement)
     || event.currentTarget !== image
-    || !lightboxZoom.dragging
-    || lightboxZoom.pointerId !== event.pointerId
+    || !drag
+    || drag.pointerId !== event.pointerId
   ) return;
 
-  const deltaX = event.clientX - lightboxZoom.startX;
-  const deltaY = event.clientY - lightboxZoom.startY;
-  const nextOffset = clampLightboxOffset(
-    image,
-    lightboxZoom.originX + deltaX,
-    lightboxZoom.originY + deltaY,
-  );
-  lightboxZoom.x = nextOffset.x;
-  lightboxZoom.y = nextOffset.y;
+  lightboxZoom.x = drag.originX + event.clientX - drag.startX;
+  lightboxZoom.y = drag.originY + event.clientY - drag.startY;
   applyLightboxTransform();
   event.preventDefault();
   event.stopPropagation();
@@ -185,14 +166,15 @@ function onLightboxPointerMove(event) {
 
 function onLightboxPointerEnd(event) {
   const image = lightboxZoom.image;
+  const drag = lightboxZoom.drag;
   if (
     !(image instanceof HTMLElement)
     || event.currentTarget !== image
-    || lightboxZoom.pointerId !== event.pointerId
+    || !drag
+    || drag.pointerId !== event.pointerId
   ) return;
 
-  lightboxZoom.dragging = false;
-  lightboxZoom.pointerId = null;
+  lightboxZoom.drag = null;
   image.classList.remove("jp-lightbox-dragging");
   if (image.hasPointerCapture?.(event.pointerId)) image.releasePointerCapture(event.pointerId);
   applyLightboxTransform();
@@ -210,13 +192,8 @@ function panLightboxBy(deltaX, deltaY) {
   const image = syncActiveLightboxImage();
   if (!image || lightboxZoom.scale <= LIGHTBOX_MIN_SCALE) return;
 
-  const nextOffset = clampLightboxOffset(
-    image,
-    lightboxZoom.x + deltaX,
-    lightboxZoom.y + deltaY,
-  );
-  lightboxZoom.x = nextOffset.x;
-  lightboxZoom.y = nextOffset.y;
+  lightboxZoom.x += deltaX;
+  lightboxZoom.y += deltaY;
   applyLightboxTransform();
 }
 
@@ -238,28 +215,27 @@ function bindLightboxImage(image) {
   image.addEventListener("pointermove", onLightboxPointerMove);
   image.addEventListener("pointerup", onLightboxPointerEnd);
   image.addEventListener("pointercancel", onLightboxPointerEnd);
+  image.addEventListener("lostpointercapture", onLightboxPointerEnd);
   image.addEventListener("click", onLightboxImageClick, true);
   image.addEventListener("dragstart", (event) => event.preventDefault());
 }
 
-function createZoomButton(id, label, pathData) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.id = id;
-  button.className = "yarl__button jp-lightbox-zoom-button";
-  button.title = label;
-  button.setAttribute("aria-label", label);
+function ensureZoomButton(toolbar, { id, label, pathData, onClick, before }) {
+  const existing = toolbar.querySelector(`#${id}`);
+  if (existing instanceof HTMLButtonElement) return existing;
 
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", pathData);
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.8");
-  path.setAttribute("stroke-linecap", "round");
-  svg.appendChild(path);
-  button.appendChild(svg);
+  const button = createSvgIconButton({
+    id,
+    className: "yarl__button jp-lightbox-zoom-button",
+    label,
+    pathData,
+  });
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onClick();
+  });
+  toolbar.insertBefore(button, before);
   return button;
 }
 
@@ -273,34 +249,20 @@ function ensureLightboxZoomButtons() {
   const toolbar = lightbox.querySelector(".yarl__toolbar");
   if (!(toolbar instanceof HTMLElement)) return;
 
-  let zoomOutButton = toolbar.querySelector(`#${LIGHTBOX_ZOOM_OUT_BUTTON_ID}`);
-  let zoomInButton = toolbar.querySelector(`#${LIGHTBOX_ZOOM_IN_BUTTON_ID}`);
-  if (!(zoomOutButton instanceof HTMLButtonElement)) {
-    zoomOutButton = createZoomButton(
-      LIGHTBOX_ZOOM_OUT_BUTTON_ID,
-      "缩小图片",
-      "M7 12h10",
-    );
-    zoomOutButton.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      zoomLightboxOut();
-    });
-    toolbar.insertBefore(zoomOutButton, toolbar.firstChild);
-  }
-  if (!(zoomInButton instanceof HTMLButtonElement)) {
-    zoomInButton = createZoomButton(
-      LIGHTBOX_ZOOM_IN_BUTTON_ID,
-      "放大图片",
-      "M12 7v10M7 12h10",
-    );
-    zoomInButton.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      zoomLightboxIn();
-    });
-    toolbar.insertBefore(zoomInButton, zoomOutButton.nextSibling);
-  }
+  const zoomOutButton = ensureZoomButton(toolbar, {
+    id: LIGHTBOX_ZOOM_OUT_BUTTON_ID,
+    label: "缩小图片",
+    pathData: "M7 12h10",
+    onClick: zoomLightboxOut,
+    before: toolbar.firstChild,
+  });
+  ensureZoomButton(toolbar, {
+    id: LIGHTBOX_ZOOM_IN_BUTTON_ID,
+    label: "放大图片",
+    pathData: "M12 7v10M7 12h10",
+    onClick: zoomLightboxIn,
+    before: zoomOutButton.nextSibling,
+  });
   syncActiveLightboxImage();
   updateLightboxZoomButtons();
 }
@@ -323,17 +285,13 @@ function mutationTouchesLightbox(node) {
 function isLightboxMutationRelevant(mutations) {
   for (const mutation of mutations) {
     if (mutation.type === "childList") {
-      for (const node of mutation.addedNodes) {
-        if (mutationTouchesLightbox(node)) return true;
-      }
-      for (const node of mutation.removedNodes) {
-        if (mutationTouchesLightbox(node)) return true;
+      if ([...mutation.addedNodes, ...mutation.removedNodes].some(mutationTouchesLightbox)) {
+        return true;
       }
       continue;
     }
     if (
       mutation.type === "attributes"
-      && ["class", "aria-hidden", "src"].includes(mutation.attributeName)
       && mutation.target instanceof Element
       && mutation.target.closest(".yarl__portal")
     ) return true;
@@ -414,8 +372,7 @@ function handleLightboxWheel(event) {
   if (!event.ctrlKey && !event.metaKey) return;
 
   event.preventDefault();
-  const nextScale = lightboxZoom.scale + (event.deltaY < 0 ? 0.25 : -0.25);
-  setLightboxScale(nextScale);
+  setLightboxScale(lightboxZoom.scale + (event.deltaY < 0 ? 0.25 : -0.25));
 }
 
 export function installLightboxZoom() {

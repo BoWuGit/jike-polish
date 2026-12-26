@@ -1,5 +1,7 @@
 import { parseArgs } from "node:util";
 
+import { assertCleanGit } from "./script-utils.mjs";
+
 /** Keep submission confirmation and supported flags consistent across stores. */
 export function parseReleaseOptions(args, { modes = ["package", "upload", "submit"], allowNewListing = false } = {}) {
   const { values } = parseArgs({
@@ -26,4 +28,40 @@ export function parseReleaseOptions(args, { modes = ["package", "upload", "submi
     help: values.help,
     ...(allowNewListing ? { allowNewListing: values["allow-new-listing"] } : {}),
   };
+}
+
+export async function runReleaseCli({
+  args = process.argv.slice(2),
+  parseOptions,
+  usage,
+  cleanGitError,
+  build,
+  dryRunMessage,
+  publish,
+}) {
+  try {
+    const options = parseReleaseOptions(args, parseOptions);
+    if (options.help) {
+      process.stdout.write(usage());
+      return;
+    }
+
+    const usesApi = options.mode !== "package" && !options.dryRun;
+    if (usesApi) assertCleanGit(cleanGitError);
+
+    const artifact = await build(options);
+    if (usesApi) assertCleanGit(cleanGitError);
+
+    if (options.mode === "package" || options.dryRun) {
+      if (options.dryRun && options.mode !== "package") {
+        console.log(dryRunMessage(options, artifact));
+      }
+      return;
+    }
+
+    await publish(options, artifact);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
 }

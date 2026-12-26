@@ -2,20 +2,20 @@
 
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { parseReleaseOptions } from "./release-options.mjs";
 
+import { runReleaseCli } from "./release-options.mjs";
 import {
   ROOT,
-  assertCleanGit,
   assertNonEmptyFile,
+  nodeBin,
   readJson,
   run,
 } from "./script-utils.mjs";
+import { isRealCredential } from "./store-http.mjs";
 
 const FIREFOX_ID = "jike-polish@bowugit.github.io";
 const AMO_DASHBOARD_URL = "https://addons.mozilla.org/developers/addons";
 const AMO_METADATA = path.join(ROOT, "firefox/amo-metadata.json");
-const CLEAN_GIT_ERROR = "AMO submission requires a clean Git working tree.";
 
 function usage() {
   return `Usage: npm run release:firefox -- [options]
@@ -33,8 +33,7 @@ AMO credentials are read only from WEB_EXT_API_KEY and WEB_EXT_API_SECRET.
 }
 
 function assertCredential(name) {
-  const value = process.env[name]?.trim();
-  if (!value || /^(?:<.*>|replace[-_ ]?me|placeholder)$/i.test(value)) {
+  if (!isRealCredential(process.env[name])) {
     throw new Error(`Set ${name} to the AMO API credential before submitting.`);
   }
 }
@@ -67,59 +66,39 @@ async function buildPackages() {
   return { extensionZip, sourceZip, version: manifest.version };
 }
 
-async function release(options) {
-  const usesApi = options.mode === "submit" && !options.dryRun;
-  if (usesApi) assertCleanGit(CLEAN_GIT_ERROR);
+await runReleaseCli({
+  parseOptions: { modes: ["package", "submit"], allowNewListing: true },
+  usage,
+  cleanGitError: "AMO submission requires a clean Git working tree.",
+  build: buildPackages,
+  dryRunMessage: (_options, { version }) => (
+    `Dry run: would submit Firefox v${version} to AMO as ${FIREFOX_ID}.`
+  ),
+  publish: async (options, { sourceZip, version }) => {
+    assertCredential("WEB_EXT_API_KEY");
+    assertCredential("WEB_EXT_API_SECRET");
+    if (!options.allowNewListing && process.env.AMO_EXISTING_LISTING !== FIREFOX_ID) {
+      throw new Error(
+        `Set AMO_EXISTING_LISTING=${FIREFOX_ID} after confirming the listing in Developer Hub, `
+        + "or pass --allow-new-listing only for an intentional API-created first submission.",
+      );
+    }
 
-  const artifacts = await buildPackages();
-  if (usesApi) assertCleanGit(CLEAN_GIT_ERROR);
+    const signedArtifacts = path.join(ROOT, "build/firefox-signed");
+    await rm(signedArtifacts, { recursive: true, force: true });
+    run(nodeBin("web-ext"), [
+      "sign",
+      "--source-dir", path.join(ROOT, "build/firefox"),
+      "--artifacts-dir", signedArtifacts,
+      "--channel", "listed",
+      "--amo-metadata", AMO_METADATA,
+      "--upload-source-code", sourceZip,
+      "--approval-timeout", "0",
+      "--no-input",
+      "--no-config-discovery",
+    ]);
 
-  if (options.mode === "package") return;
-  if (options.dryRun) {
-    console.log(`Dry run: would submit Firefox v${artifacts.version} to AMO as ${FIREFOX_ID}.`);
-    return;
-  }
-
-  assertCredential("WEB_EXT_API_KEY");
-  assertCredential("WEB_EXT_API_SECRET");
-  if (!options.allowNewListing && process.env.AMO_EXISTING_LISTING !== FIREFOX_ID) {
-    throw new Error(
-      `Set AMO_EXISTING_LISTING=${FIREFOX_ID} after confirming the listing in Developer Hub, `
-      + "or pass --allow-new-listing only for an intentional API-created first submission.",
-    );
-  }
-
-  const signedArtifacts = path.join(ROOT, "build/firefox-signed");
-  await rm(signedArtifacts, { recursive: true, force: true });
-  const webExt = path.join(
-    ROOT,
-    "node_modules/.bin",
-    process.platform === "win32" ? "web-ext.cmd" : "web-ext",
-  );
-  run(webExt, [
-    "sign",
-    "--source-dir", path.join(ROOT, "build/firefox"),
-    "--artifacts-dir", signedArtifacts,
-    "--channel", "listed",
-    "--amo-metadata", AMO_METADATA,
-    "--upload-source-code", artifacts.sourceZip,
-    "--approval-timeout", "0",
-    "--no-input",
-    "--no-config-discovery",
-  ]);
-
-  console.log(`AMO update submitted: Firefox v${artifacts.version}.`);
-  console.log(`Review and complete listing fields at: ${AMO_DASHBOARD_URL}`);
-}
-
-try {
-  const options = parseReleaseOptions(process.argv.slice(2), {
-    modes: ["package", "submit"],
-    allowNewListing: true,
-  });
-  if (options.help) process.stdout.write(usage());
-  else await release(options);
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-}
+    console.log(`AMO update submitted: Firefox v${version}.`);
+    console.log(`Review and complete listing fields at: ${AMO_DASHBOARD_URL}`);
+  },
+});
